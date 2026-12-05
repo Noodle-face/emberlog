@@ -1,0 +1,5 @@
+*.tmp
+__pycache__/
+# Never commit Ledger data
+*.json
+!package.json
