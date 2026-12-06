@@ -360,6 +360,20 @@ main > .grid.masonry > * { margin-bottom: 16px; }
 .guide td { padding: 7px 8px; border-top: 1px solid var(--ring); vertical-align: top; }
 .guide td:first-child { white-space: nowrap; font-weight: 600; color: var(--ink); width: 1%; }
 .guide kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1px solid var(--ring); border-bottom-width: 2px; border-radius: 4px; background: var(--wash); }
+.report { list-style: none; padding: 0; margin: 4px 0; }
+.report li { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--ring); line-height: 1.5; }
+.report li:first-child { border-top: 0; }
+.report li > .ic { flex: none; margin-top: 4px; color: var(--s2); }
+.tagbox { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tagchip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--ring); background: color-mix(in srgb, var(--s7) 22%, var(--wash)); }
+.tag-x { border: 0; background: none; padding: 0 6px; color: var(--ink-2); font-size: 11px; }
+.tag-in { min-width: 300px; }
+#tag-wrap[hidden] { display: none; }
+.vs-ctl { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.vs-side { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--ring); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--wash); }
+.vs-l { color: var(--accent); font-family: var(--display); font-size: 16px; }
+.sub-h { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 14px 0 6px; font-weight: 600; }
+.sub-h:first-of-type { margin-top: 4px; }
 .guide .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
 .guide > .card, .guide > .grid { margin-bottom: 16px; }
 .guide td:last-child { white-space: normal; width: auto; }
@@ -435,6 +449,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
       <label class="muted">From <input type="date" id="from"></label>
       <label class="muted">To <input type="date" id="to"></label>
     </span>
+    <label class="muted" id="tag-wrap" hidden title="Show only sessions with this tag">Tag <select id="tagsel"></select></label>
     <span id="days-chip" hidden><button class="linkish" id="days-edit" title="Change which days are shown"></button><button class="linkish" id="days-clear" title="Go back to the range you had before">✕</button></span>
     </span>
   </div>
@@ -448,6 +463,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <button data-tab="items">Items</button>
     <button data-tab="group">Group</button>
     <button data-tab="sessions">Sessions</button>
+    <button data-tab="versus">Compare</button>
     <button data-tab="records">Records</button>
     <button data-tab="compare">Characters</button>
     <button data-tab="tools">Tools</button>
@@ -562,7 +578,7 @@ function dur(ms) {
   const m = Math.round(ms / 60000), h = Math.floor(m / 60);
   return h ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
 }
-const secs = ms => ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')}s`;
+const secs = ms => { const t = Math.round(ms / 1000); return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, '0')}s`; };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const shortDay = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
@@ -701,7 +717,7 @@ const SPENDCOL = { Spells: 'var(--s7)', Consumables: 'var(--s3)', 'Gear & Other'
 const store = (() => { try { return JSON.parse(localStorage.getItem('ledger-dash') || '{}'); } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('ledger-dash', JSON.stringify({ charKey: CHARS[state.char]?.key || state.charKey, tab: state.tab, theme: state.theme, idle: state.idle, goals: state.goals })); } catch {} };
 // Tools (wishlist, timers, counters, notes, alerts) live in their own key and travel with Export Backup.
-const TOOLS_DEFAULT = { wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
+const TOOLS_DEFAULT = { tags: {}, wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
 const TOOLS = (() => { try { return Object.assign(structuredClone(TOOLS_DEFAULT), JSON.parse(localStorage.getItem('emberlog-tools') || '{}')); } catch { return structuredClone(TOOLS_DEFAULT); } })();
 const saveTools = () => { try { localStorage.setItem('emberlog-tools', JSON.stringify(TOOLS)); } catch {} };
 const state = {
@@ -713,6 +729,8 @@ const state = {
   log: { type: '', q: '', src: 'mine', page: 0, desc: true, t0: null, t1: null, label: '' },
   drops: { mob: null, item: null },
   split: { t0: null }, noteKey: '',
+  tag: '', repT0: null, week: null,
+  vs: { a: 'last7', b: 'prev7', fa: 'all', fb: 'all', ca: ['', ''], cb: ['', ''] },
 };
 const charEvents = (c = state.char) => CHAR_EV[c] || [];
 function charBounds(c = state.char) {
@@ -745,11 +763,11 @@ function agg(m, ms) {
 }
 
 const memo = new Map();
-function analyze(c = state.char, from = state.from, to = state.to, days = (c === state.char && from === state.from && to === state.to) ? state.days : null) {
-  const key = [c, from, to, state.idle, days ? days.join(',') : ''].join('|');
+function analyze(c = state.char, from = state.from, to = state.to, days = (c === state.char && from === state.from && to === state.to) ? state.days : null, tag = (c === state.char && from === state.from && to === state.to) ? state.tag : '') {
+  const key = [c, from, to, state.idle, days ? days.join(',') : '', tag || ''].join('|');
   if (memo.has(key)) return memo.get(key);
-  const pick = days ? new Set(days) : null;
-  const list = charEvents(c).filter(e => e.day >= from && e.day <= to && (!pick || pick.has(e.day)));
+  const pick = days ? new Set(days) : null, win = tag ? tagWindows(c, tag) : null;
+  const list = charEvents(c).filter(e => e.day >= from && e.day <= to && (!pick || pick.has(e.day)) && (!win || win.some(w => e.t >= w[0] && e.t <= w[1])));
   const idleMs = state.idle * 60000;
   const A = { c, list, from, to, idleMs };
   A.mine = list.filter(e => !e.soc);
@@ -1179,7 +1197,7 @@ function masonry() {
 // ---------- character banner ----------
 function charClass(c) { const m = countBy(charEvents(c).filter(e => e.cls && (e.self || !e.soc)), e => e.cls); return m[0] ? clsName(m[0][0]) : ''; }
 function banner(A) {
-  const ch = CHARS[A.c], [lo, hi] = charBounds(A.c), H = analyze(A.c, lo, hi);
+  const ch = CHARS[A.c], [lo, hi] = charBounds(A.c), H = analyze(A.c, lo, hi, null, '');
   const P = levelPace(H), L = H.maxLevel, next = L + 1;
   const prog = P.avg ? Math.min(0.99, P.spent / P.avg) : 0;
   const hot = HELL[next] ? 'hell' : HELL_RUMORED[next] ? 'rumor' : '';
@@ -1564,6 +1582,7 @@ function viewLeveling(A) {
     { label: 'Zone', get: d => zoneName(d.zone) },
     { label: 'Time to Regain', num: 1, get: d => d.regainMs == null ? 'not yet' : dur(d.regainMs), val: d => d.regainMs ?? 1e15 },
   ], A.downs.slice().reverse()), 'wide', 'var(--s8)');
+  h += forecastCard(A);
   return h + '</div>';
 }
 
@@ -1673,6 +1692,7 @@ function viewDrops(A) {
     `<select id="drop-item" style="margin-bottom:10px;max-width:100%"><option value="">Choose an Item…</option>${allItems.map(i => `<option ${i === it ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select>` +
     (it ? `<div class="scroll"><table><thead><tr><th>Mob</th><th>Chance</th><th class="num">Rate</th><th class="num">1 in N</th><th class="num">Kills</th><th>Zone</th></tr></thead><tbody>` +
       where.map(({ m, x }) => `<tr><td>${esc(cap(m.mob))}</td><td style="width:30%">${ciBar(x.rate, x.ci, Math.max(...where.map(w => w.x.ci[1])))}</td><td class="num">${pct(x.rate)}</td><td class="num">${dec(1 / x.rate)}</td><td class="num">${m.kills}</td><td>${esc(zoneName(m.zone))}</td></tr>`).join('') + '</tbody></table></div>' : ''), 'wide', 'var(--loot)');
+  h += luckCard();
   return h + '</div>';
 }
 
@@ -1714,6 +1734,7 @@ function viewFarming(A) {
   const zn = zones.filter(z => TOOLS.notes['zone:' + z.zone]);
   h += card('Field Notes', 'Your notes for zones in this range', zn.length ? zn.map(z => `<div style="margin-bottom:8px"><b>${esc(zoneName(z.zone))}</b> <button class="goto" style="background:none;border:0;color:var(--s1);padding:0 4px" data-note="${esc('zone:' + z.zone)}">Edit</button>${noteBox('zone:' + z.zone)}</div>`).join('') : `<div class="muted">No zone notes yet. <button class="goto" style="background:none;border:0;color:var(--s1);padding:0" data-note="${esc('zone:' + (zones[0]?.zone || ''))}">Write one →</button></div>`, '', 'var(--s7)');
   h += card('Kill Pace by Zone', 'Median time between kills (5+ kills); shorter is faster', barList(zp.map(x => [zoneName(x.z), median(x.g) / 1000, `${x.g.length} kills`]).sort((a, b) => a[1] - b[1]), v => secs(v * 1000), 'var(--s1)'), '', 'var(--s1)');
+  h += campCard(A);
   return h + '</div>';
 }
 
@@ -1838,6 +1859,7 @@ function viewGroup(A) {
   ], rows), 'wide', 'var(--group)');
   const lootOthers = soc.filter(e => e.act === 'act_13' && !e.self);
   h += card('What the Group Looted', 'Items looted by other members', barList(countBy(lootOthers, e => e.item, e => e.qty).map(([it, n]) => [it, n, 'by ' + countBy(lootOthers.filter(l => l.item === it), l => l.actor).slice(0, 3).map(x => x[0]).join(', ')]), num, 'var(--loot)'), 'wide', 'var(--loot)');
+  h += groupPaceCards(A);
   return h + '</div>';
 }
 
@@ -1862,6 +1884,7 @@ function viewSessions(A) {
     kpi('Best Kills/hr', rated.length ? dec(Math.max(...rated.map(s => perHr(s.kills, s.activeMs)))) : '—', `avg ${dec(perHr(A.tot.kills, totalMs))}`, 'var(--kill)', rate[0].values),
     kpi('Best Value/hr', rated.length ? coin(Math.max(...rated.map(s => perHr(s.value, s.activeMs)))) : '—', `avg ${coin(perHr(A.tot.value, totalMs))}`, 'var(--coin)', vph[0].values),
   ) + '<div class="grid">';
+  h += reportCard(A);
   const calA = state.days && state.daysPrev ? analyze(state.char, state.daysPrev.from, state.daysPrev.to, null) : A;
   h += card('Play Calendar', state.days ? 'Picked days are outlined · click a day to show just that day, Ctrl-click to add or remove days' : 'Active time per day · click a day to look at just that day, Ctrl-click to pick several', chart('c-cal', el => { el.innerHTML = calendar(calA, el.clientWidth); }), 'wide', 'var(--group)');
   h += card('Session Length', 'Each bar is one session, oldest → newest. Click a bar to open its events.', legend(len) + chart('c-slen', el => columnChart(el, idx, len, v => v + 'h', { label: sl, title: st, tipFmt: v => dur(v * 36e5), height: 200, onClick: i => openSession(chron[i]) })), 'wide', 'var(--group)');
@@ -1881,7 +1904,9 @@ function viewSessions(A) {
     { label: 'Deaths', num: 1, get: s => s.deaths || '', val: s => s.deaths },
     { label: 'Grouped', get: s => s.grouped ? 'yes' : '' },
     { label: 'Zones', wrap: 1, get: s => s.zones.map(zoneName).join(', ') },
+    { label: 'Tags', wrap: 1, get: s => tagsOf(A.c, s).join(', ') },
   ], sessView, { click: 1 }), 'wide');
+  h += downtimeCard(A) + timingPaceCards(A);
   return h + '</div>';
 }
 function openSession(s) {
@@ -1964,7 +1989,7 @@ function viewRecords(A) {
     <div class="progress"><i style="width:${(lvProg * 100).toFixed(1)}%;background:var(--level)"></i></div>${lvlHtml}</div>`, '', 'var(--level)');
   h += card('Coin Goal', '', `<div class="goal"><label>I have <input type="number" min="0" id="goal-have" value="${esc(have)}"> gold</label><label>I want <input type="number" min="0" id="goal-want" value="${esc(want)}"> gold</label>
     <div class="progress"><i style="width:${(coinProg * 100).toFixed(1)}%;background:var(--coin)"></i></div>${coinHtml}</div>`, '', 'var(--coin)') + '</div>';
-  return '<div class="grid">' + h + '</div>';
+  return '<div class="grid">' + weeklyCard(A) + h + '</div>';
 }
 
 function viewCompare() {
@@ -2679,6 +2704,7 @@ function viewNow() {
     kpi('Level', lvLabel(S.lvl0, S.lvl1), `${S.deaths} death${S.deaths === 1 ? '' : 's'} this session`, 'var(--level)'),
   ) + '<div class="grid">';
   h += card('Value Every 5 Minutes', 'Kill coin + loot & harvest value at vendor prices', legend(vser) + chart('c-now-v', el => columnChart(el, vser[0].values.map((_, i) => i), vser, coinShort, { label: blab, title: i => `${blab(i)}–${tsOf(b0 + (i + 1) * B).slice(11, 16)}`, tipFmt: coin, height: 200, labelGap: 60 })), 'wide', 'var(--coin)');
+  h += card('Session Report', ongoing ? 'So far this session' : 'Your last session at a glance', sessionReport(c, S), 'wide', 'var(--s2)');
   // feed
   const feedEv = S.ev.filter(e => !e.soc && ['act_13', 'act_27', 'act_14', 'act_24', 'act_28', 'act_02', 'act_01', 'act_12', 'act_20', 'act_16'].includes(e.act)).slice(-80).reverse();
   const feedRow = e => {
@@ -2746,7 +2772,7 @@ function viewTools() {
   h += card('Wishlist', `Items you're hunting, with your best odds and where they drop. ${LIVE_ENABLED && LIVE_OK ? 'In live mode you get an alert (and a sound) the moment one drops, for you or your party.' : ''}`,
     `<form class="tools-form" id="wish-form"><input type="text" id="wish-in" list="dl-items" placeholder="Item name, or part of one…" autocomplete="off"><button>Add</button></form>
     <datalist id="dl-items">${items.map(i => `<option value="${esc(i)}">`).join('')}</datalist>` +
-    (wrows.length ? wrows.map(r => `<div class="tools-row" style="grid-template-columns:1fr auto auto"><span class="nm"><b>🎯 ${esc(r.w.name)}</b><span class="s">${r.got ? `Looted ${num(r.got)}× · last ${fmtTs(r.last.ts)}` : 'Not looted yet'}${r.src ? ` · best odds ${pct(r.src.x.rate)} (1 in ${dec(1 / r.src.x.rate)}) from ${esc(cap(r.src.m.mob))} in ${esc(zoneName(r.src.m.zone))}` : ''}</span></span>
+    (wrows.length ? wrows.map(r => `<div class="tools-row" style="grid-template-columns:1fr auto auto"><span class="nm"><b>🎯 ${esc(r.w.name)}</b><span class="s">${r.got ? `Looted ${num(r.got)}× · last ${fmtTs(r.last.ts)}` : 'Not looted yet'}${r.src ? ` · best odds ${pct(r.src.x.rate)} (1 in ${dec(1 / r.src.x.rate)}) from ${esc(cap(r.src.m.mob))} in ${esc(zoneName(r.src.m.zone))} · about ${num(killsFor(r.src.x.rate, 0.9))} kills for a 90% chance` : ''}</span></span>
       <span class="muted">${priceOf(r.w.name) ? coin(priceOf(r.w.name)) : ''}</span><button class="icon-btn x" data-wish-del="${esc(r.w.name)}" title="Remove">✕</button></div>`).join('') : '<div class="empty">Nothing on your wishlist yet</div>'), '', 'var(--coin)');
   // timers
   h += card('Spawn Timers', LIVE_ENABLED ? 'Start one when you kill something, or link a mob and live mode restarts it on every kill' : 'Start one when you kill something; you get an alert when it runs out',
@@ -2827,14 +2853,15 @@ function viewGuide() {
   const tabs = [
     ['Overview', 'Your character at a glance: level, active time, kills, loot, where you play, and highlights from every other tab. Click <b>Open →</b> on a card to jump to its tab.'],
     ['This Session', 'Your current or most recent play session: kills, loot, coin and value as it happened, plus a shareable summary image.'],
-    ['Leveling', 'Your level journey, time spent on each level, deaths per level and levels lost to deaths. Hell levels burn.'],
+    ['Leveling', 'Your level journey, a Level Forecast for your next levels, time spent on each level, deaths per level and levels lost to deaths. Hell levels burn.'],
     ['Loot &amp; Coin', 'Coin from kills, loot value, vendor sales and purchases, spending by category, harvesting, and your Price Book of every price you have seen.'],
-    ['Drop Rates', 'Every mob you have killed and what it dropped. Click a mob to see its drop table, or pick an item to compare where it drops.'],
-    ['Farming', 'Which zones and mobs are worth your time: value per hour, value per kill and kill pace. Keep Field Notes on mobs here too.'],
+    ['Drop Rates', 'Every mob you have killed and what it dropped. Click a mob to see its drop table, or pick an item to compare where it drops. Drop Luck shows what you are overdue for.'],
+    ['Farming', 'Which zones, mobs and camps are worth your time: value per hour, value per kill, kill pace and repeat kill times you can turn into spawn timers. Keep Field Notes here too.'],
     ['Items', 'Where your items came from and where they went: sold, dropped, destroyed, traded or probably still in your bags. Includes a Sell List.'],
-    ['Group', 'Who you group with, grouped vs. solo play, kills by party member and a Loot Split calculator.'],
-    ['Sessions', 'Every play session, plus a Play Calendar with streaks. Click a day on the calendar to look at just that day.'],
-    ['Records', 'Personal bests, your latest session against your average and best, and level and coin goals. Shareable as an image.'],
+    ['Group', 'Who you group with, grouped vs. solo play, your pace by group size, partner and class, kills by party member and a Loot Split calculator.'],
+    ['Sessions', 'Every play session with a Session Report for any session, a Play Calendar with streaks, where your time went (killing, resting, corpse runs, breaks), and your best times to play. Tag sessions here.'],
+    ['Compare', 'Put two stretches side by side: this week vs. last week, solo vs. grouped, one zone vs. another, or one tag vs. another.'],
+    ['Records', 'A shareable Weekly Recap, personal bests, your latest session against your average and best, and level and coin goals.'],
     ['Characters', 'All your characters side by side.'],
     ['Tools', 'Wishlist, spawn timers, placeholder counters and field notes.'],
     ['Event Log', 'Every Ledger event, searchable and filterable, with CSV export and a loot split for any stretch of time.'],
@@ -2857,12 +2884,15 @@ function viewGuide() {
     <ul><li><b>All Time</b>, <b>Last 30 Days</b>, <b>Last 7 Days</b> or <b>Last Day</b> for quick views.</li>
       <li><b>Custom…</b> to pick a start and end date.</li>
       <li><b>Pick Days…</b> to choose exactly which days to include, even days that aren't next to each other. Shift-click selects a run of days, and there are shortcuts for weekends, weekdays and your last 7 days played.</li>
-      <li>On the <b>Sessions</b> tab, click a day on the Play Calendar to see only that day. <kbd>Ctrl</kbd>-click adds more days.</li></ul>
+      <li>On the <b>Sessions</b> tab, click a day on the Play Calendar to see only that day. <kbd>Ctrl</kbd>-click adds more days.</li>
+      <li>Once you've tagged some sessions, a <b>Tag</b> menu appears at the top. Pick a tag to show only those sessions on every tab.</li></ul>
     <p>While you're looking at picked days, their name appears next to the Range menu. Click it to change the days, or click <b>✕</b> to go back to the range you had before.</p>`)}
   ${sec('tips', 'Tips', 'var(--coin)', `<ul>
       <li><b>Hover</b> any bar, point, square or row for the details behind it.</li>
+      <li><b>Tag sessions</b> ("camping", "guild night", "hell grind") in the Session Report on the Sessions tab, then filter or compare by tag.</li>
+      <li>On <b>Farming → Your Camps</b>, click <b>+ Timer</b> to turn a camp's repeat kill time into a spawn timer.</li>
       <li>Most charts have a <b>Data Table</b> link underneath with the exact numbers.</li>
-      <li><b>Copy Image</b> and <b>Save Image</b> on This Session and Records make a summary card ready to paste into Discord.</li>
+      <li><b>Copy Image</b> and <b>Save Image</b> on This Session, the Session Report and the Weekly Recap make a summary card ready to paste into Discord.</li>
       <li><b>Data → Hide Other Players' Names</b> swaps everyone else's name for "Player 1", "Player 2" and so on, which is handy when streaming or sharing screenshots.</li>
       <li>The <b>⚙</b> menu sets how long a pause counts as idle (idle time isn't counted as play time) and turns the background embers and animations on or off.</li>
       <li>The theme button switches between <b>Dark</b> and <b>Parchment</b>.</li></ul>`)}
@@ -2874,7 +2904,8 @@ function viewGuide() {
       <li><b>Active time</b> counts the time between Ledger events, skipping pauses longer than your idle setting.</li>
       <li><b>Item values</b> come from vendor prices you've seen. Items you've never sold or bought are left out of value totals.</li>
       <li><b>Est. Value/hr</b> adds kill coin and the value of what you looted and harvested, per active hour.</li>
-      <li>The <b>level ring</b> on the Overview banner estimates your progress from how long your recent levels took.</li></ul>`)}
+      <li>The <b>level ring</b> on the Overview banner and the <b>Level Forecast</b> estimate your progress from how long your recent levels took. The forecast also scales for hell levels and uses your usual play schedule for dates.</li>
+      <li><b>Drop Luck</b> uses the drop rates you've seen. "Still Waiting" is the share of hunters who would go that many kills without the drop.</li></ul>`)}
   ${sec('privacy', 'Privacy', 'var(--s6)', `<p>🔒 Your files are read by your browser and never uploaded anywhere. Emberlog has no server, accounts or tracking. Your data stays in this browser until you clear it.</p>
     <p>Found a bug or have an idea? <a href="https://github.com/Noodle-face/emberlog/issues" target="_blank" rel="noopener">Send feedback</a>.</p>`)}
   </div>
@@ -2885,7 +2916,419 @@ document.addEventListener('click', ev => {
   if (ev.target.id === 'g-back') { state.tab = 'overview'; history.replaceState(null, '', '#overview'); render(); }
   const a = ev.target.closest('.guide .toc a'); if (a) { ev.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 });
-const VIEWS = { guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
+// ---------- play analysis: compare, session report, downtime, camps, forecast, luck, pace, tags, weekly recap ----------
+const evValue = e => e.act === 'act_14' ? (e.cu || 0) : (e.act === 'act_13' || e.act === 'act_27') ? (e.qty || 1) * priceOf(e.item) : 0;
+const fullA = (c = state.char) => { const [lo, hi] = charBounds(c); return analyze(c, lo, hi, null, ''); };
+const hm = t => tsOf(t).slice(11, 16);
+const wdOfDay = d => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7;
+const WEEKDAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const change = (d, sign = 1) => d == null || !isFinite(d) ? '—' : Math.round(Math.abs(d) * 100) === 0 ? '±0%'
+  : `<span style="color:${!sign ? 'inherit' : d * sign > 0 ? 'var(--s6)' : 'var(--death)'}">${d > 0 ? '▲' : '▼'} ${pct(Math.abs(d), 0)}</span>`;
+const rel = (a, b) => a == null || !b ? null : (a - b) / b;
+const optList = (sel, list) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+
+// --- session tags ---
+if (!TOOLS.tags || typeof TOOLS.tags !== 'object') TOOLS.tags = {};
+const charTags = (c = state.char) => TOOLS.tags[CHARS[c]?.key] || {};
+function sessKey(c, s) { const f = fullA(c).sessions.find(x => s.t0 >= x.t0 && s.t0 <= x.t1); return String(f ? f.t0 : s.t0); }
+const tagsOf = (c, s) => charTags(c)[sessKey(c, s)] || [];
+const allTags = (c = state.char) => [...new Set(Object.values(charTags(c)).flat())].sort((a, b) => a.localeCompare(b));
+function tagWindows(c, tag) { const T = charTags(c); return fullA(c).sessions.filter(s => (T[String(s.t0)] || []).includes(tag)).map(s => [s.t0, s.t1]); }
+function setTags(c, key, tags) {
+  const k = CHARS[c].key, T = TOOLS.tags[k] = TOOLS.tags[k] || {};
+  if (tags.length) T[key] = tags; else delete T[key];
+  if (!Object.keys(T).length) delete TOOLS.tags[k];
+  saveTools(); memo.clear();
+}
+function tagEditor(c, s) {
+  const key = sessKey(c, s), tags = tagsOf(c, s);
+  return `<div class="tagbox" data-tagkey="${key}">${tags.map(t => `<span class="tagchip">${esc(t)}<button class="tag-x" data-tag="${esc(t)}" title="Remove this tag">✕</button></span>`).join('')}
+    <input class="tag-in" list="dl-tags" placeholder="${tags.length ? 'Add another tag…' : 'Add a tag, e.g. camping, guild night…'}" maxlength="40" autocomplete="off">
+    <datalist id="dl-tags">${allTags(c).filter(t => !tags.includes(t)).map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>`;
+}
+main.addEventListener('change', ev => {
+  const inp = ev.target.closest && ev.target.closest('.tag-in'); if (!inp) return;
+  const v = inp.value.trim().replace(/\s+/g, ' '); if (!v) return;
+  const key = inp.closest('.tagbox').dataset.tagkey, cur = charTags()[key] || [];
+  if (!cur.some(t => lc(t) === lc(v))) setTags(state.char, key, [...cur, v]);
+  render();
+});
+main.addEventListener('click', ev => {
+  const x = ev.target.closest('.tag-x'); if (!x) return;
+  const key = x.closest('.tagbox').dataset.tagkey;
+  setTags(state.char, key, (charTags()[key] || []).filter(t => t !== x.dataset.tag)); render();
+});
+
+// --- downtime breakdown ---
+const DT = [['kill', 'Killing & Looting', 'var(--kill)'], ['rest', 'Resting & Traveling', 'var(--s4)'], ['corpse', 'Corpse Runs', 'var(--death)'], ['long', 'Long Breaks', 'var(--axis)']];
+function downtime(A, sessions = A.sessions) {
+  const steady = Math.max(60000, Math.min(180000, 2 * (median(A.killGaps.map(g => g.ms)) || 30000)));
+  const per = sessions.map(s => {
+    const o = { kill: 0, rest: 0, corpse: 0, long: 0 }, ev = s.ev;
+    const wins = A.deaths.filter(d => d.t >= s.t0 && d.t <= s.t1).map(d => {
+      const nx = ev.find(e => !e.soc && e.t > d.t && (e.act === 'act_14' || e.act === 'act_13'));
+      return [d.t, Math.min(nx ? nx.t : s.t1, d.t + 30 * 60000)];
+    });
+    for (let i = 1; i < ev.length; i++) {
+      const g = ev[i].t - ev[i - 1].t, t = ev[i - 1].t;
+      if (g > A.idleMs) o.long += g;
+      else if (wins.some(w => t >= w[0] && t < w[1])) o.corpse += g;
+      else if (g <= steady) o.kill += g; else o.rest += g;
+    }
+    return o;
+  });
+  const tot = { kill: 0, rest: 0, corpse: 0, long: 0 };
+  for (const o of per) for (const k in o) tot[k] += o[k];
+  return { per, tot, steady };
+}
+function downtimeCard(A) {
+  const D = downtime(A), T = D.tot, act = T.kill + T.rest + T.corpse;
+  if (!act) return '';
+  const rows = DT.map(([k, l, c]) => [l, T[k], c]);
+  const now = perHr(A.tot.value, act), half = perHr(A.tot.value, act - T.rest / 2);
+  const tip = T.rest >= 10 * 60000 && now ? `<p class="muted" style="margin:10px 0 4px">Cutting your resting and traveling time in half would lift your value per hour from about <b>${coin(now)}</b> to <b>${coin(half)}</b>.</p>` : '';
+  const chron = A.sessions, idx = chron.map((_, i) => i);
+  const series = DT.map(([k, label, color]) => ({ label, color, values: D.per.map(o => +(o[k] / 36e5).toFixed(2)) }));
+  return card('Where Your Time Went', `Gaps of up to ${secs(D.steady)} between events count as killing and looting, longer pauses up to ${state.idle} min as resting and traveling, and the time from a death until your next kill or loot as a corpse run. Click a bar to open that session.`,
+    donut(rows, dur, dur(T.kill + T.rest + T.corpse + T.long), 'logged in') + tip + legend(series) +
+    chart('c-dt', el => columnChart(el, idx, series, v => v + 'h', { label: i => shortDay(chron[i].day), title: i => `${fmtTs(chron[i].ts0)} · ${dur(chron[i].wallMs)} logged in`, tipFmt: v => dur(v * 36e5), height: 190, onClick: i => openSession(chron[i]) })), 'wide', 'var(--s4)');
+}
+
+// --- session report ---
+function bestHour(S) {
+  const ev = S.ev.filter(e => !e.soc && evValue(e) > 0); let best = null, j = 0, acc = 0, kills = 0;
+  for (let i = 0; i < ev.length; i++) {
+    acc += evValue(ev[i]); if (ev[i].act === 'act_14') kills++;
+    while (ev[i].t - ev[j].t > 36e5) { acc -= evValue(ev[j]); if (ev[j].act === 'act_14') kills--; j++; }
+    if (!best || acc > best.v) best = { v: acc, t0: ev[j].t, kills, zone: ev[i].zone };
+  }
+  return best;
+}
+function sessionReport(c, S, tags = true) {
+  const H = fullA(c), L = [], add = (ic, html) => L.push(`<li>${icon(ic)}<span>${html}</span></li>`);
+  const prev = H.sessions.filter(x => x.t1 < S.t0 && x.activeMs >= MIN_RATE_MS).slice(-20);
+  const rated = H.sessions.filter(x => x.t1 < S.t0 && x.activeMs >= 30 * 60000);
+  const vph = perHr(S.value, S.activeMs), kph = perHr(S.kills, S.activeMs);
+  add('time', `<b>${dur(S.activeMs)}</b> active out of ${dur(S.wallMs)} logged in · <b>${num(S.kills)}</b> kills · <b>${coin(S.value)}</b> of value${vph != null ? ` (${coin(vph)} per hour)` : ''}`);
+  if (prev.length >= 3 && vph != null) {
+    const ms = prev.reduce((a, x) => a + x.activeMs, 0), av = perHr(prev.reduce((a, x) => a + x.value, 0), ms), ak = perHr(prev.reduce((a, x) => a + x.kills, 0), ms);
+    const word = d => d == null ? 'about the same as' : Math.abs(d) < 0.05 ? 'right in line with' : `<b>${pct(Math.abs(d), 0)} ${d > 0 ? 'higher' : 'lower'}</b> than`;
+    add('chart', `Value per hour was ${word(rel(vph, av))} your average over your last ${prev.length} sessions (${coin(av)}/hr). Kills per hour were ${word(rel(kph, ak))} it (${dec(ak)}/hr).`);
+  }
+  if (S.activeMs >= 30 * 60000 && rated.length >= 3 && vph != null && vph > Math.max(...rated.map(x => perHr(x.value, x.activeMs) || 0))) add('trophy', '<b>Your best value per hour of any session so far.</b>');
+  const bh = S.activeMs >= 75 * 60000 ? bestHour(S) : null;
+  if (bh && bh.v > 0) add('fire', `Best hour: <b>${hm(bh.t0)}–${hm(bh.t0 + 36e5)}</b> in ${esc(zoneName(bh.zone))}, with ${coin(bh.v)} of value from ${num(bh.kills)} kills.`);
+  if (S.lvl0 && S.lvl1 && S.lvl1 > S.lvl0) {
+    const hells = []; for (let l = S.lvl0; l < S.lvl1; l++) if (HELL[l]) hells.push(l);
+    add('level', `Leveled up from <b>${S.lvl0} to ${S.lvl1}</b>${hells.length ? `, pushing through hell level${hells.length > 1 ? 's' : ''} ${hells.join(', ')} 🔥` : ''}.`);
+  }
+  const D = downtime(H, [S]).per[0], act = D.kill + D.rest + D.corpse;
+  if (S.deaths) add('death', `Died ${S.deaths} time${S.deaths > 1 ? 's' : ''}${D.corpse >= 60000 ? `. Corpse runs and recovery took about <b>${dur(D.corpse)}</b>` : ''}.`);
+  else if (S.activeMs >= 30 * 60000) add('death', 'No deaths.');
+  if (act >= 10 * 60000) add('campfire', `${pct(D.kill / act, 0)} of your active time went to killing and looting and ${pct(D.rest / act, 0)} to resting and traveling${D.long >= 60000 ? `, plus ${dur(D.long)} of longer breaks` : ''}.`);
+  const got = S.ev.filter(e => !e.soc && (e.act === 'act_13' || e.act === 'act_27') && e.item);
+  if (H.mine.length && H.mine[0].t < S.t0 - 864e5) {
+    const before = new Set(); for (const e of H.mine) { if (e.t >= S.t0) break; if (e.act === 'act_13' || e.act === 'act_27') before.add(e.item); }
+    const firsts = [...new Set(got.filter(e => !before.has(e.item)).map(e => e.item))];
+    if (firsts.length) add('gem', `First time looting ${firsts.slice(0, 6).map(x => `<b>${esc(x)}</b>`).join(', ')}${firsts.length > 6 ? ` and ${firsts.length - 6} more` : ''}.`);
+  }
+  const top = countBy(got, e => e.item, e => (e.qty || 1) * priceOf(e.item)).filter(x => x[1] > 0).slice(0, 3);
+  if (top.length) add('loot', `Best loot: ${top.map(([it, v]) => `${esc(it)} (${coin(v)})`).join(', ')}.`);
+  if (S.partners.size) add('group', `Grouped with ${[...S.partners].slice(0, 6).map(esc).join(', ')}${S.partners.size > 6 ? ` and ${S.partners.size - 6} others` : ''}.`);
+  const zm = new Map(); for (let i = 1; i < S.ev.length; i++) { const g = S.ev[i].t - S.ev[i - 1].t; if (g <= H.idleMs) zm.set(S.ev[i].zone, (zm.get(S.ev[i].zone) || 0) + g); }
+  const zs = [...zm].filter(z => z[1] >= 60000).sort((a, b) => b[1] - a[1]);
+  if (zs.length) add('pin', zs.slice(0, 4).map(([z, ms]) => `${esc(zoneName(z))} <span class="muted">${dur(ms)}</span>`).join(' · '));
+  return `<ul class="report">${L.join('')}</ul>` + (tags ? `<div class="muted" style="margin:12px 0 6px;font-size:12px">Tags for this session</div>${tagEditor(c, S)}` : '');
+}
+const reportShare = (c, S) => () => ({
+  heading: `${CHARS[c].name} · ${CHARS[c].serverName}`, sub: `Session ${fmtTs(S.ts0)} · ${dur(S.activeMs)} active · level ${lvLabel(S.lvl0, S.lvl1)}`, file: `emberlog-session-${S.day}`,
+  tiles: [['Kills', num(S.kills), 'var(--kill)'], ['Est. Value', coin(S.value), 'var(--coin)'], ['Value/hr', coin(perHr(S.value, S.activeMs)), 'var(--coin)'], ['Kills/hr', dec(perHr(S.kills, S.activeMs)), 'var(--kill)'], ['Items Looted', num(S.loot), 'var(--loot)'], ['Deaths', num(S.deaths), 'var(--death)']],
+  listTitle: 'Best Loot', list: countBy(S.ev.filter(e => !e.soc && e.act === 'act_13'), e => e.item, e => e.qty * priceOf(e.item)).filter(x => x[1] > 0).slice(0, 3).map(([it, v]) => [it, coin(v)]),
+});
+function reportCard(A) {
+  const ss = A.sessions; if (!ss.length) return '';
+  const S = ss.find(s => s.t0 === state.repT0) || ss.slice().reverse().find(s => s.activeMs >= 15 * 60000) || ss[ss.length - 1];
+  after.push(() => {
+    const sel = document.getElementById('rep-sess'); if (sel) sel.onchange = () => { state.repT0 = +sel.value; render(); };
+    wireShare('sh-rep', reportShare(A.c, S));
+  });
+  return card('Session Report', 'A quick readout of one session. Pick any session from the list.',
+    `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px"><select id="rep-sess" style="max-width:100%">${ss.slice().reverse().map(s => { const t = tagsOf(A.c, s); return `<option value="${s.t0}" ${s === S ? 'selected' : ''}>${esc(fmtTs(s.ts0))} · ${dur(s.activeMs)} active${t.length ? ' · ' + esc(t.join(', ')) : ''}</option>`; }).join('')}</select>${shareButtons('sh-rep')}</div>` +
+    sessionReport(A.c, S), 'wide', 'var(--s2)');
+}
+
+// --- pace effects: party, partners, classes, time of day, weekday, hours into a session ---
+function paceBy(A, keysAt) {
+  const M = new Map(), get = k => { if (!M.has(k)) M.set(k, { key: k, ms: 0, value: 0, kills: 0 }); return M.get(k); };
+  const L = A.list;
+  for (let i = 1; i < L.length; i++) { const g = L[i].t - L[i - 1].t; if (g <= A.idleMs) for (const k of keysAt(L[i].t)) get(k).ms += g; }
+  for (const e of A.mine) { const v = evValue(e), kl = e.act === 'act_14'; if (!v && !kl) continue; for (const k of keysAt(e.t)) { const o = get(k); o.value += v; if (kl) o.kills++; } }
+  return [...M.values()].filter(o => o.ms >= 20 * 60000).map(o => ({ ...o, vph: perHr(o.value, o.ms), kph: perHr(o.kills, o.ms) }));
+}
+function paceList(rows, color, order) {
+  rows = order ? rows.filter(r => order.includes(r.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : rows.sort((a, b) => b.vph - a.vph);
+  if (!rows.length) return '<div class="empty">Not enough play to compare yet (20+ minutes each)</div>';
+  const best = rows.reduce((b, r) => r.vph > b.vph ? r : b, rows[0]);
+  return `<p class="muted" style="margin:0 0 8px">Best: <b>${esc(best.key)}</b> at ${coin(best.vph)} per hour</p>` + barList(rows.map(o => [o.key, o.vph, `${dec(o.kph)} kills/hr · ${dur(o.ms)} played`]), coin, color, 10);
+}
+function membersAt(A) {
+  const P = A.parties;
+  return t => { const pt = P.find(p => t >= p.t0 && t <= p.t1); return pt ? [...pt.members].filter(([, m]) => t >= m.t0 && t <= (m.t1 ?? pt.t1)).map(([n]) => n) : []; };
+}
+function groupPaceCards(A) {
+  const at = membersAt(A), clsOf = new Map();
+  for (const e of A.soc) if (e.actor && e.cls && !clsOf.has(e.actor)) clsOf.set(e.actor, clsName(e.cls));
+  const sizeKey = t => { const n = at(t).length; return [n ? `${Math.min(n + 1, 6)}${n + 1 >= 6 ? '+' : ''} Players` : 'Solo']; };
+  const order = ['Solo', '2 Players', '3 Players', '4 Players', '5 Players', '6+ Players'];
+  let h = card('Pace by Group Size', 'Value per active hour with each group size · hover for kills per hour', paceList(paceBy(A, sizeKey), 'var(--group)', order), '', 'var(--group)');
+  h += card('Pace with Each Partner', 'Your value per active hour while each player was in your group', paceList(paceBy(A, t => at(t)), 'var(--s7)'), '', 'var(--s7)');
+  h += card('Pace by Partner Class', 'Your value per active hour with each class in the group', paceList(paceBy(A, t => [...new Set(at(t).map(n => clsOf.get(n)).filter(Boolean))]), 'var(--s3)'), '', 'var(--s3)');
+  return h;
+}
+function timingPaceCards(A) {
+  const block = t => { const h = new Date(t).getHours(); return [h < 6 ? 'Late Night (12–6 AM)' : h < 12 ? 'Morning (6 AM–12 PM)' : h < 18 ? 'Afternoon (12–6 PM)' : 'Evening (6 PM–12 AM)']; };
+  const blocks = ['Morning (6 AM–12 PM)', 'Afternoon (12–6 PM)', 'Evening (6 PM–12 AM)', 'Late Night (12–6 AM)'];
+  const ss = A.sessions; let si = 0;
+  const into = t => { while (si > 0 && ss[si].t0 > t) si--; while (si < ss.length - 1 && ss[si].t1 < t) si++; const s = ss[si]; if (!s || t < s.t0 || t > s.t1) return []; const n = Math.floor((t - s.t0) / 36e5); return [['1st Hour', '2nd Hour', '3rd Hour'][n] || '4th Hour and Later']; };
+  let h = card('Pace by Time of Day', 'Value per active hour · hover for kills per hour', paceList(paceBy(A, block), 'var(--s1)', blocks), '', 'var(--s1)');
+  h += card('Pace by Day of Week', 'Value per active hour', paceList(paceBy(A, t => [WEEKDAY[(new Date(t).getDay() + 6) % 7]]), 'var(--s5)', WEEKDAY), '', 'var(--s5)');
+  h += card('Pace Through a Session', 'Do you slow down the longer you play? Value per active hour by hour of the session', paceList(paceBy(A, into), 'var(--coin)', ['1st Hour', '2nd Hour', '3rd Hour', '4th Hour and Later']), '', 'var(--coin)');
+  return h;
+}
+
+// --- camps ---
+function findCamps(A) {
+  const out = []; let cur = null;
+  const flush = () => { if (cur && cur.kills.length >= 10 && cur.t1 - cur.t0 >= 15 * 60000) out.push(cur); cur = null; };
+  for (const k of A.kills) {
+    if (cur && (k.zone !== cur.zone || k.t - cur.t1 > Math.max(A.idleMs, 10 * 60000))) flush();
+    if (!cur) cur = { zone: k.zone, t0: k.t, t1: k.t, kills: [] };
+    cur.kills.push(k); cur.t1 = k.t;
+  }
+  flush();
+  const rateOf = new Map(); for (const m of A.mobs) for (const x of m.items) rateOf.set(m.mob + '|' + x.item, x.rate);
+  for (const p of out) {
+    p.ms = A.activeBetween(p.t0, p.t1);
+    p.mobs = countBy(p.kills, k => k.mob);
+    p.value = p.kills.reduce((a, k) => a + k.cu + [...k.drops].reduce((b, [it, q]) => b + q * priceOf(it), 0), 0);
+    p.rare = []; for (const k of p.kills) for (const [it] of k.drops) { const r = rateOf.get(k.mob + '|' + it); if (r != null && r <= 0.05) p.rare.push(it); }
+  }
+  return out;
+}
+function campCard(A) {
+  const visits = findCamps(A);
+  if (!visits.length) return card('Your Camps', '', '<div class="empty">No camps in this range yet. A camp is 15+ minutes and 10+ kills in one zone without a long break.</div>', 'wide', 'var(--kill)');
+  const G = new Map();
+  for (const v of visits) {
+    const key = v.zone + '|' + v.mobs[0][0];
+    const g = G.get(key) || { zone: v.zone, mob: v.mobs[0][0], visits: 0, ms: 0, kills: 0, value: 0, rare: [], mobs: new Map(), iv: [], last: 0 };
+    g.visits++; g.ms += v.ms; g.kills += v.kills.length; g.value += v.value; g.rare.push(...v.rare); g.last = Math.max(g.last, v.t1);
+    for (const [m, n] of v.mobs) g.mobs.set(m, (g.mobs.get(m) || 0) + n);
+    const ts = v.kills.filter(k => k.mob === g.mob).map(k => k.t);
+    for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] < 60 * 60000) g.iv.push(ts[i] - ts[i - 1]);
+    G.set(key, g);
+  }
+  const rows = [...G.values()].map(g => ({ ...g, top: [...g.mobs].sort((a, b) => b[1] - a[1]), kph: perHr(g.kills, g.ms), vph: perHr(g.value, g.ms), respawn: g.iv.length >= 3 ? median(g.iv) : null }))
+    .sort((a, b) => (b.vph ?? -1) - (a.vph ?? -1));
+  return card('Your Camps', 'Stretches of 15+ minutes and 10+ kills in one zone, grouped by zone and main mob. Repeat Kill Time is the usual gap between kills of the main mob, which is often close to its respawn time.', table([
+    { label: 'Camp', html: 1, wrap: 1, get: g => `<b>${esc(zoneName(g.zone))}</b><div class="muted" style="font-size:12px">${g.top.slice(0, 3).map(([m, n]) => `${esc(cap(m))} ×${n}`).join(', ')}</div>`, val: g => zoneName(g.zone) },
+    { label: 'Visits', num: 1, get: g => g.visits },
+    { label: 'Time', num: 1, get: g => dur(g.ms), val: g => g.ms },
+    { label: 'Kills/hr', num: 1, get: g => dec(g.kph), val: g => g.kph ?? -1 },
+    { label: 'Value/hr', num: 1, get: g => coin(g.vph), val: g => g.vph ?? -1 },
+    { label: 'Rare Drops', html: 1, wrap: 1, get: g => g.rare.length ? `<span title="${esc([...new Set(g.rare)].join(', '))}">${g.rare.length} · ${esc([...new Set(g.rare)].slice(0, 2).join(', '))}${new Set(g.rare).size > 2 ? '…' : ''}</span>` : '', val: g => g.rare.length },
+    { label: 'Repeat Kill Time', num: 1, html: 1, get: g => g.respawn ? `${secs(g.respawn)} <button class="icon-btn" data-mk-timer="${Math.round(g.respawn / 1000)}" data-mk-label="${esc(cap(g.mob))}" title="Add a ${secs(g.respawn)} spawn timer for ${esc(cap(g.mob))} on the Tools tab">+ Timer</button>` : '—', val: g => g.respawn ?? 1e12 },
+    { label: 'Last Visit', get: g => fmtTs(tsOf(g.last)), val: g => g.last },
+  ], rows), 'wide', 'var(--kill)');
+}
+main.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-mk-timer]'); if (!b) return;
+  TOOLS.timers.push({ id: uid(), label: b.dataset.mkLabel, mob: '', sec: +b.dataset.mkTimer, end: null }); saveTools();
+  toast(`Added a ${secs(+b.dataset.mkTimer * 1000)} timer for ${b.dataset.mkLabel} on the Tools tab.`);
+});
+
+// --- level forecast ---
+const hellMult = L => parseFloat(HELL[L]) || 1;
+function forecastCard(A) {
+  const c = A.c, H = fullA(c), done = H.levels.filter(l => l.done && l.activeMs > 0).slice(-5);
+  if (done.length < 2) return '';
+  const base = done.reduce((a, l) => a + l.activeMs / hellMult(l.level), 0) / done.length;
+  const cur = H.maxLevel, curL = H.levels.find(l => !l.done && l.level === cur), spent = curL ? curL.activeMs : 0;
+  const [, hi] = charBounds(c), days28 = dayRange(addDays(hi, -27), hi), act = activeByDay(H, days28);
+  const perWd = new Array(7).fill(0); days28.forEach((d, i) => { perWd[wdOfDay(d)] += act[i] / 4; });
+  const weekly = perWd.reduce((a, b) => a + b, 0);
+  const start = todayStr() > hi ? todayStr() : hi;
+  const dateFor = need => { if (!weekly) return null; let d = start, acc = 0; for (let i = 0; i < 1000; i++) { d = addDays(d, 1); acc += perWd[wdOfDay(d)]; if (acc >= need) return d; } return null; };
+  const rows = []; let cum = 0;
+  for (let L = cur; L < Math.min(cur + 6, 60); L++) {
+    const est = base * hellMult(L), need = L === cur ? Math.max(0, est - spent) : est;
+    cum += need; rows.push({ L, est, need, cum, date: dateFor(cum) });
+  }
+  if (!rows.length) return '';
+  const r0 = rows[0], day = d => d ? `${WD[wdOfDay(d)]} ${shortDay(d)}` : '—';
+  return card('Level Forecast', `Based on your last ${done.length} levels (${dur(base)} of play per normal level, scaled up for hell levels) and your play over the last 4 weeks (${dur(weekly)} a week)`,
+    `<div class="big" style="font-size:22px;margin:2px 0 6px">Level ${r0.L + 1} in about ${dur(r0.need)} of play${r0.date ? `, around ${day(r0.date)}` : ''}</div>` +
+    `<div class="scroll"><table><thead><tr><th>Level</th><th class="num">Time at Level</th><th class="num">Play Time Needed</th><th class="num">Around</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${r.L} → ${r.L + 1}${HELL[r.L] ? ` <span title="Hell level: ${HELL[r.L]} experience">🔥 ${HELL[r.L]}</span>` : HELL_RUMORED[r.L] ? ' <span title="Rumored hell level, not counted in the estimate">🔥?</span>' : ''}</td><td class="num">${r.L === cur ? `${dur(r.need)} left` : dur(r.est)}</td><td class="num">${dur(r.cum)}</td><td class="num">${day(r.date)}</td></tr>`).join('') +
+    '</tbody></table></div>', 'wide', 'var(--level)');
+}
+
+// --- drop luck ---
+const killsFor = (p, chance) => p >= 1 ? 1 : p <= 0 ? Infinity : Math.ceil(Math.log(1 - chance) / Math.log(1 - p));
+function luckRows(H) {
+  const rows = [], byMob = new Map();
+  for (const k of H.kills) { if (!byMob.has(k.mob)) byMob.set(k.mob, []); byMob.get(k.mob).push(k); }
+  for (const m of H.mobs) {
+    if (m.kills < 15) continue;
+    const ks = byMob.get(m.mob) || [];
+    for (const x of m.items) {
+      if (x.kills < 2 || x.rate > 0.5) continue;
+      let lastI = -1; ks.forEach((k, i) => { if (k.drops.has(x.item)) lastI = i; });
+      const since = ks.length - 1 - lastI, p = x.rate;
+      rows.push({ item: x.item, mob: m.mob, zone: m.zone, p, since, dry: Math.pow(1 - p, since), n50: killsFor(p, 0.5), n90: killsFor(p, 0.9) });
+    }
+  }
+  return rows;
+}
+function luckCard() {
+  const rows = luckRows(fullA());
+  if (!rows.length) return '';
+  const overdue = rows.filter(r => r.since >= 1 / r.p && r.since >= 5).sort((a, b) => a.dry - b.dry).slice(0, 12);
+  const rare = rows.slice().sort((a, b) => a.p - b.p).slice(0, 10);
+  const cols = [
+    { label: 'Item', get: r => r.item }, { label: 'Mob', get: r => cap(r.mob) },
+    { label: 'Drop Rate', num: 1, get: r => `${pct(r.p)} (1 in ${dec(1 / r.p)})`, val: r => r.p },
+  ];
+  return card('Drop Luck', 'Uses every kill this character has logged, not just the selected range. Drop rates are the ones you have seen (15+ kills, 2+ drops). A very long dry streak can also mean the drop was changed in a patch.',
+    `<h3 class="sub-h">Overdue</h3>` + (overdue.length ? table([...cols,
+      { label: 'Kills Since Last', num: 1, get: r => num(r.since), val: r => r.since },
+      { label: 'Still Waiting', num: 1, html: 1, get: r => `<span title="Out of 100 hunters with this drop rate, about ${Math.max(1, Math.round(r.dry * 100))} would still be waiting after ${r.since} kills">${r.dry < 0.005 ? '<1%' : pct(r.dry, 0)}</span>`, val: r => r.dry },
+    ], overdue) : '<div class="empty">You aren’t overdue on anything right now 🍀</div>') +
+    `<h3 class="sub-h">Odds for Your Rarest Drops</h3>` + table([...cols,
+      { label: 'Kills for 50%', num: 1, get: r => num(r.n50), val: r => r.n50 },
+      { label: 'Kills for 90%', num: 1, get: r => num(r.n90), val: r => r.n90 },
+    ], rare), 'wide', 'var(--loot)');
+}
+
+// --- compare two stretches ---
+const VS_PERIODS = [['last7', 'Last 7 Days'], ['prev7', 'The 7 Days Before'], ['thisweek', 'This Week'], ['lastweek', 'Last Week'], ['last30', 'Last 30 Days'], ['prev30', 'The 30 Days Before'], ['thismonth', 'This Month'], ['lastmonth', 'Last Month'], ['all', 'All Time'], ['custom', 'Custom Dates…']];
+function vsRange(p, side) {
+  const [lo, hi] = charBounds(), T = todayStr(), mon = addDays(T, -wdOfDay(T)), m1 = T.slice(0, 8) + '01';
+  const R = (from, to, label) => ({ from, to, label, days: null });
+  switch (p) {
+    case 'last7': return R(addDays(T, -6), T, 'Last 7 Days');
+    case 'prev7': return R(addDays(T, -13), addDays(T, -7), 'The 7 Days Before');
+    case 'thisweek': return R(mon, T, 'This Week');
+    case 'lastweek': return R(addDays(mon, -7), addDays(mon, -1), 'Last Week');
+    case 'last30': return R(addDays(T, -29), T, 'Last 30 Days');
+    case 'prev30': return R(addDays(T, -59), addDays(T, -30), 'The 30 Days Before');
+    case 'thismonth': return R(m1, T, 'This Month');
+    case 'lastmonth': return R(addDays(m1, -1).slice(0, 8) + '01', addDays(m1, -1), 'Last Month');
+    case 'picked': return state.days ? { from: state.days[0], to: state.days[state.days.length - 1], days: state.days, label: `${state.days.length} Picked Days` } : R(lo, hi, 'All Time');
+    case 'custom': { const [f, t] = state.vs['c' + side]; const a = f || lo, b = t || hi; return R(a <= b ? a : b, a <= b ? b : a, `${shortDay(a <= b ? a : b)} – ${shortDay(a <= b ? b : a)}`); }
+    default: return R(lo, hi, 'All Time');
+  }
+}
+function vsStats(c, R, f) {
+  const tag = f.startsWith('tag:') ? f.slice(4) : '', zone = f.startsWith('zone:') ? f.slice(5) : null;
+  const A = analyze(c, R.from, R.to, R.days, tag);
+  let ss = A.sessions, ms, evs;
+  if (f === 'solo' || f === 'group') { ss = ss.filter(s => f === 'group' ? s.grouped : !s.grouped); ms = ss.reduce((a, s) => a + s.activeMs, 0); evs = ss.flatMap(s => s.ev.filter(e => !e.soc)); }
+  else if (zone != null) { ms = A.zoneMs.get(zone) || 0; evs = A.mine.filter(e => e.zone === zone); ss = ss.filter(s => s.zones.includes(zone)); }
+  else { ms = A.activeMs; evs = A.mine; }
+  const tot = agg(evs, ms), lv = evs.map(e => e.lvl).filter(Boolean);
+  return { ms, tot, sessions: ss.length, days: new Set(ss.map(s => s.day)).size, wall: zone != null ? null : ss.reduce((a, s) => a + s.wallMs, 0),
+    levels: lv.length ? lv.reduce((a, b) => Math.max(a, b), 0) - lv[0] : 0,
+    topZone: countBy(evs, e => e.zone)[0]?.[0], topMob: countBy(evs.filter(e => e.act === 'act_14'), e => e.mob)[0]?.[0] };
+}
+const VS_METRICS = [
+  ['Active Time', s => s.ms, dur, 1], ['Sessions', s => s.sessions, num, 0], ['Days Played', s => s.days, num, 0],
+  ['Avg Session', s => s.sessions ? s.ms / s.sessions : null, dur, 0],
+  ['Kills', s => s.tot.kills, num, 1], ['Kills per Hour', s => perHr(s.tot.kills, s.ms), dec, 1],
+  ['Est. Value', s => s.tot.value, coin, 1], ['Value per Hour', s => perHr(s.tot.value, s.ms), coin, 1],
+  ['Coin Received per Hour', s => perHr(s.tot.realized, s.ms), coin, 1],
+  ['Items Looted', s => s.tot.loot, num, 1], ['Harvests', s => s.tot.harvest, num, 1],
+  ['Deaths', s => s.tot.deaths, num, -1], ['Deaths per 10 Hours', s => perHr(s.tot.deaths * 10, s.ms), v => dec(v, 2), -1],
+  ['Levels Gained', s => s.levels, num, 1],
+  ['Idle Share', s => s.wall ? 1 - s.ms / s.wall : null, v => pct(v, 0), -1],
+];
+function viewVersus() {
+  const c = state.char, V = state.vs, H = fullA(c);
+  const periods = state.days ? [...VS_PERIODS, ['picked', `My ${state.days.length} Picked Days`]] : VS_PERIODS;
+  if (V.a === 'picked' && !state.days) V.a = 'last7'; if (V.b === 'picked' && !state.days) V.b = 'prev7';
+  const filters = [['all', 'All Play'], ['solo', 'Solo Only'], ['group', 'Grouped Only'],
+    ...[...H.zoneMs].sort((a, b) => b[1] - a[1]).filter(z => z[0]).map(([z]) => ['zone:' + z, 'Zone: ' + zoneName(z)]),
+    ...allTags(c).map(t => ['tag:' + t, 'Tag: ' + t])];
+  if (!filters.some(f => f[0] === V.fa)) V.fa = 'all'; if (!filters.some(f => f[0] === V.fb)) V.fb = 'all';
+  const RA = vsRange(V.a, 'a'), RB = vsRange(V.b, 'b'), SA = vsStats(c, RA, V.fa), SB = vsStats(c, RB, V.fb);
+  const nameOf = (R, f) => R.label + (f === 'all' ? '' : ' · ' + filters.find(x => x[0] === f)[1].replace(/^(Zone|Tag): /, ''));
+  const NA = nameOf(RA, V.fa), NB = nameOf(RB, V.fb);
+  const [lo, hi] = charBounds(c);
+  const side = (s, color) => `<div class="vs-side" style="--accent:${color}"><b class="vs-l">${s.toUpperCase()}</b>
+    <select data-vs="${s}">${optList(V[s], periods)}</select>
+    ${V[s] === 'custom' ? `<input type="date" data-vsd="${s}0" min="${lo}" max="${hi}" value="${esc(V['c' + s][0] || lo)}"><input type="date" data-vsd="${s}1" min="${lo}" max="${hi}" value="${esc(V['c' + s][1] || hi)}">` : ''}
+    <select data-vsf="${s}">${optList(V['f' + s], filters)}</select></div>`;
+  let h = `<div class="grid">` + card('Compare Two Stretches', 'Pick two stretches of play and an optional filter for each: solo or grouped play, one zone, or a session tag. This tab uses its own dates, not the Range menu.',
+    `<div class="vs-ctl">${side('a', 'var(--s1)')}${side('b', 'var(--s2)')}<button class="linkish" id="vs-swap">⇄ Swap</button></div>`, 'wide', 'var(--s1)');
+  if (!SA.ms && !SB.ms) return h + card('Nothing to Compare', '', '<div class="empty">Neither stretch has any play in it. Try a longer period.</div>', 'wide') + '</div>';
+  h += card(`${NA} vs. ${NB}`, 'Green means A did better than B; red means worse', `<div class="scroll"><table><thead><tr><th>Metric</th><th class="num" style="color:var(--s1)">A · ${esc(NA)}</th><th class="num" style="color:var(--s2)">B · ${esc(NB)}</th><th class="num">A vs. B</th></tr></thead><tbody>` +
+    VS_METRICS.map(([l, f, fmt, sign]) => { const a = f(SA), b = f(SB); return `<tr><td>${l}</td><td class="num">${esc(fmt(a))}</td><td class="num">${esc(fmt(b))}</td><td class="num">${change(rel(a, b), sign)}</td></tr>`; }).join('') +
+    `<tr><td>Top Zone</td><td class="num">${esc(zoneName(SA.topZone))}</td><td class="num">${esc(zoneName(SB.topZone))}</td><td></td></tr>` +
+    `<tr><td>Most Killed</td><td class="num">${esc(cap(SA.topMob) || '—')}</td><td class="num">${esc(cap(SB.topMob) || '—')}</td><td></td></tr></tbody></table></div>`, 'wide', 'var(--s2)');
+  h += card('Rates Side by Side', 'Per active hour', cmpRows([
+    ['Kills per Hour', perHr(SA.tot.kills, SA.ms), perHr(SB.tot.kills, SB.ms), dec],
+    ['Value per Hour', perHr(SA.tot.value, SA.ms), perHr(SB.tot.value, SB.ms), coin],
+    ['Coin Received per Hour', perHr(SA.tot.realized, SA.ms), perHr(SB.tot.realized, SB.ms), coin],
+    ['Items Looted per Hour', perHr(SA.tot.loot, SA.ms), perHr(SB.tot.loot, SB.ms), dec],
+    ['Harvests per Hour', perHr(SA.tot.harvest, SA.ms), perHr(SB.tot.harvest, SB.ms), dec],
+  ], { label: 'A · ' + NA, color: 'var(--s1)' }, { label: 'B · ' + NB, color: 'var(--s2)' }), '', 'var(--coin)');
+  h += card('Time Split', 'Active time and breaks', cmpRows([
+    ['Active Time', SA.ms, SB.ms, dur], ['Avg Session', SA.sessions ? SA.ms / SA.sessions : 0, SB.sessions ? SB.ms / SB.sessions : 0, dur], ['Days Played', SA.days, SB.days, num],
+  ], { label: 'A · ' + NA, color: 'var(--s1)' }, { label: 'B · ' + NB, color: 'var(--s2)' }), '', 'var(--group)');
+  return h + '</div>';
+}
+main.addEventListener('change', ev => {
+  const t = ev.target, V = state.vs;
+  if (t.dataset.vs) { V[t.dataset.vs] = t.value; if (t.value === 'custom' && !V['c' + t.dataset.vs][0]) { const [lo, hi] = charBounds(); V['c' + t.dataset.vs] = [addDays(hi, -6) < lo ? lo : addDays(hi, -6), hi]; } render(); }
+  else if (t.dataset.vsf) { V['f' + t.dataset.vsf] = t.value; render(); }
+  else if (t.dataset.vsd) { V['c' + t.dataset.vsd[0]][+t.dataset.vsd[1]] = t.value; render(); }
+  else if (t.id === 'week-sel') { state.week = t.value; render(); }
+});
+main.addEventListener('click', ev => {
+  if (ev.target.id !== 'vs-swap') return;
+  const V = state.vs; [V.a, V.b] = [V.b, V.a]; [V.fa, V.fb] = [V.fb, V.fa]; [V.ca, V.cb] = [V.cb, V.ca]; render();
+});
+
+// --- weekly recap ---
+function weeklyCard(A) {
+  const c = A.c, H = fullA(c); if (!H.sessions.length) return '';
+  const monOf = d => addDays(d, -wdOfDay(d));
+  const weeks = [...new Set(H.sessions.map(s => monOf(s.day)))].sort().reverse();
+  const wk = weeks.includes(state.week) ? state.week : weeks[0], end = addDays(wk, 6);
+  const W = analyze(c, wk, end, null, ''), P = analyze(c, addDays(wk, -7), addDays(wk, -1), null, '');
+  const vph = perHr(W.tot.value, W.activeMs), pvph = perHr(P.tot.value, P.activeMs), hasP = P.activeMs > 0;
+  const tiles = [
+    ['Played', dur(W.activeMs), rel(W.activeMs, P.activeMs), 1, 'var(--group)'],
+    ['Kills', num(W.tot.kills), rel(W.tot.kills, P.tot.kills), 1, 'var(--kill)'],
+    ['Est. Value', coin(W.tot.value), rel(W.tot.value, P.tot.value), 1, 'var(--coin)'],
+    ['Value per Hour', coin(vph), rel(vph, pvph), 1, 'var(--coin)'],
+    ['Level', lvLabel(W.startLevel, W.endLevel), null, 0, 'var(--level)'],
+    ['Deaths', num(W.deaths.length), rel(W.deaths.length, P.deaths.length), -1, 'var(--death)'],
+  ];
+  const byDay = new Map(); for (const s of W.sessions) byDay.set(s.day, (byDay.get(s.day) || 0) + s.activeMs);
+  const bestDay = [...byDay].sort((a, b) => b[1] - a[1])[0], topZone = [...W.zoneMs].sort((a, b) => b[1] - a[1])[0];
+  const loot = countBy(W.mine.filter(e => e.act === 'act_13' || e.act === 'act_27'), e => e.item, e => (e.qty || 1) * priceOf(e.item)).filter(x => x[1] > 0).slice(0, 3);
+  after.push(() => wireShare('sh-week', () => ({
+    heading: `${CHARS[c].name} · Week of ${shortDay(wk)}`, sub: `${shortDay(wk)} – ${shortDay(end)} · ${byDay.size} day${byDay.size === 1 ? '' : 's'} played · ${CHARS[c].serverName}`, file: `emberlog-week-${wk}`,
+    tiles: tiles.map(([l, v, , , col]) => [l, v, col]), listTitle: 'Best Loot', list: loot.map(([it, v]) => [it, coin(v)]),
+  })));
+  return card('Weekly Recap', 'Your week at a glance, ready to share. Weeks run Monday to Sunday.',
+    `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><select id="week-sel">${optList(wk, weeks.map(w => [w, `Week of ${shortDay(w)}${w === monOf(todayStr()) ? ' (this week)' : ''}`]))}</select>${shareButtons('sh-week')}</div>
+    <div class="recs" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">${tiles.map(([l, v, d, sign, col]) => `<div class="rec" style="--accent:${col}"><div class="label">${l}</div><div class="value">${esc(v)}</div><div class="note">${hasP && d != null ? `${change(d, sign)} vs. the week before` : '&nbsp;'}</div></div>`).join('')}</div>
+    <p class="muted" style="margin:12px 0 0">${byDay.size} day${byDay.size === 1 ? '' : 's'} played${bestDay ? ` · best day ${WD[wdOfDay(bestDay[0])]} ${shortDay(bestDay[0])} (${dur(bestDay[1])})` : ''}${topZone ? ` · most time in ${esc(zoneName(topZone[0]))}` : ''}${loot.length ? ` · best loot ${loot.map(([it]) => esc(it)).join(', ')}` : ''}</p>`, 'wide', 'var(--s2)');
+}
+
+const VIEWS = { versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
 if (!VIEWS[state.tab]) state.tab = 'overview';
 
 function render() {
@@ -2900,13 +3343,15 @@ function render() {
   fromIn.value = state.from; toIn.value = state.to;
   rangeSel.value = state.days ? 'pick' : (state.preset || 'custom'); customDates.hidden = !!state.preset || !!state.days;
   daysChip.hidden = !state.days;
+  { const tg = allTags(); if (state.tag && !tg.includes(state.tag)) state.tag = ''; tagWrap.hidden = !tg.length;
+    tagSel.innerHTML = '<option value="">All Sessions</option>' + tg.map(t => `<option ${t === state.tag ? 'selected' : ''}>${esc(t)}</option>`).join(''); }
   if (state.days) { daysEdit.textContent = state.days.length === 1 ? `${WD[(new Date(state.days[0] + 'T00:00:00Z').getUTCDay() + 6) % 7]} ${shortDay(state.days[0])}` : `${state.days.length} Days Picked`; daysEdit.title = 'Showing only: ' + state.days.map(shortDay).join(', ') + '. Click to change.'; }
   document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
   if (!VIEWS[state.tab]) state.tab = 'overview';
   const A = analyze();
   after.length = 0;
   try {
-    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
+    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
     after.forEach(f => f());
     afterRender();
   } catch (err) {
@@ -2916,7 +3361,7 @@ function render() {
   wire();
 }
 
-charSel.addEventListener('change', () => { state.char = +charSel.value; state.charKey = CHARS[state.char].key; state.log.t0 = state.log.t1 = null; state.drops = { mob: null, item: null }; applyPreset(state.preset || 'all'); save(); render(); });
+charSel.addEventListener('change', () => { state.tag = ''; state.repT0 = null; state.week = null; state.char = +charSel.value; state.charKey = CHARS[state.char].key; state.log.t0 = state.log.t1 = null; state.drops = { mob: null, item: null }; applyPreset(state.preset || 'all'); save(); render(); });
 idleSel.addEventListener('change', () => { state.idle = +idleSel.value; save(); render(); });
 fromIn.addEventListener('change', () => { if (fromIn.value) { state.days = state.daysPrev = null; state.from = fromIn.value; if (state.to < state.from) state.to = state.from; state.preset = ''; render(); } });
 toIn.addEventListener('change', () => { if (toIn.value) { state.days = state.daysPrev = null; state.to = toIn.value; if (state.from > state.to) state.from = state.to; state.preset = ''; render(); } });
@@ -2926,6 +3371,8 @@ function applyTheme() { document.documentElement.dataset.theme = state.theme; th
 themeBtn.addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'parchment' : 'dark'; applyTheme(); save(); render(); });
 // range dropdown, custom dates, view settings
 const rangeSel = document.getElementById('range'), customDates = document.getElementById('custom-dates');
+const tagWrap = document.getElementById('tag-wrap'), tagSel = document.getElementById('tagsel');
+tagSel.addEventListener('change', () => { state.tag = tagSel.value; render(); });
 rangeSel.addEventListener('change', () => {
   if (rangeSel.value === 'pick') { openDayPicker(); return; }
   if (rangeSel.value === 'custom') { state.days = state.daysPrev = null; state.preset = ''; customDates.hidden = false; daysChip.hidden = true; fromIn.focus(); render(); return; }
