@@ -458,6 +458,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <button data-tab="now">This Session</button>
     <button data-tab="leveling">Leveling</button>
     <button data-tab="economy">Loot &amp; Coin</button>
+    <button data-tab="trades">Trades</button>
     <button data-tab="drops">Drop Rates</button>
     <button data-tab="farming">Farming</button>
     <button data-tab="items">Items</button>
@@ -704,7 +705,7 @@ function rebuildModel() {
   });
   CHAR_EV = CHARS.map((_, i) => EV.filter(e => e.c === i));
   evCount = CHAR_EV.map(l => l.length);
-  PRICE = buildPrice();
+  PRICE = buildPrice(); PP = null;
   memo.clear();
 }
 const priceOf = it => (PRICE.get(it) || {}).unit || 0;
@@ -1602,7 +1603,7 @@ function viewEconomy(A) {
     kpi('Vendor Sales', coin(tot.sales), `${num(sum(sold, e => e.qty))} items sold`, 'var(--vendor)', sc),
     kpi('Vendor Purchases', coin(tot.spent), `${num(sum(bought, e => e.qty))} items bought`, 'var(--spend)', bc),
     kpi('Net Coin', coin(tot.net), 'kills + sales − purchases (running total ↓)', 'var(--s6)', wealth),
-    kpi('Paid to Players', coin(tot.tradeOut), `${num(mine.filter(e => e.act === 'act_16').length)} trades · received ${coin(tot.tradeIn)} in coin`, 'var(--s7)', perDayOf(days, mine.filter(e => e.act === 'act_16'), e => e.cu)),
+    kpi('Player Trades', coin(tot.tradeIn), `received · ${coin(tot.tradeOut)} paid · ${num(tradesOf(mine).length)} trades (see Trades tab)`, 'var(--s6)', perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu)),
   ) + '<div class="grid">';
   const vs = [
     { label: 'Kill Coin', color: 'var(--coin)', values: kc },
@@ -1642,9 +1643,10 @@ function viewEconomy(A) {
     { label: 'Zone', get: e => zoneName(e.zone) },
   ], scrolls.slice().reverse()), '', 'var(--s7)');
   const pb = [...PRICE].map(([item, p]) => ({ item, ...p }));
-  h += card('Price Book', 'Median vendor price per item from every sale across your characters. This is how loot is valued.', filterBox('Filter items…') + table([
+  h += card('Price Book', 'Median vendor price per item from every sale across your characters. This is how loot is valued. Player Price is the median a player paid you, from the Player Price Book.', filterBox('Filter items…') + table([
     { label: 'Item', get: p => p.item },
     { label: 'Unit Price', num: 1, get: p => coin(p.unit), val: p => p.unit },
+    { label: 'Player Price', num: 1, get: p => playerPriceOf(p.item) == null ? '' : coin(playerPriceOf(p.item)), val: p => playerPriceOf(p.item) ?? -1 },
     { label: 'Range', num: 1, get: p => p.min === p.max ? '' : `${coin(p.min)} – ${coin(p.max)}`, val: p => p.max },
     { label: 'Sales', num: 1, get: p => p.n },
     { label: 'Qty Sold', num: 1, get: p => p.qty },
@@ -1652,6 +1654,107 @@ function viewEconomy(A) {
     { label: 'Last Sold', get: p => fmtTs(p.last), val: p => p.last },
   ], pb.sort((a, b) => b.unit - a.unit)), 'wide', 'var(--vendor)');
   return h + '</div>';
+}
+
+// ---------- player trades ----------
+// A trade logs two events at the same second with the same partner: act_16 (what you gave) and act_20 (what you got).
+function mergeItems(list) { const m = new Map(); for (const [it, q] of list) if (it) m.set(it, (m.get(it) || 0) + q); return [...m]; }
+function tradesOf(events) {
+  const M = new Map();
+  for (const e of events) if (!e.soc && (e.act === 'act_16' || e.act === 'act_20')) {
+    const k = e.c + '|' + e.t + '|' + e.mob;
+    const T = M.get(k) || { c: e.c, t: e.t, ts: e.ts, day: e.day, zone: e.zone, who: e.mob, gaveCu: 0, gotCu: 0, gave: [], got: [] };
+    if (e.act === 'act_16') { T.gaveCu += e.cu; T.gave.push(...(e.items || [])); } else { T.gotCu += e.cu; T.got.push(...(e.items || [])); }
+    M.set(k, T);
+  }
+  return [...M.values()].sort((a, b) => a.t - b.t).map(T => {
+    T.gave = mergeItems(T.gave); T.got = mergeItems(T.got);
+    const gaveAny = T.gave.length || T.gaveCu, gotAny = T.got.length || T.gotCu;
+    T.kind = T.gave.length && !T.got.length && T.gotCu ? 'Sold' : !T.gave.length && T.got.length && T.gaveCu ? 'Bought'
+      : T.gave.length && T.got.length ? 'Swapped' : gaveAny && !gotAny ? (T.gave.length ? 'Gave' : 'Gift or Tip') : gotAny && !gaveAny ? 'Received' : 'Coin';
+    // coin per item: one item type gets all the coin; a bundle is split by vendor value when every item has one
+    T.units = [];
+    const priceSide = T.kind === 'Sold' ? [T.gave, T.gotCu] : T.kind === 'Bought' ? [T.got, T.gaveCu] : null;
+    if (priceSide) {
+      const [list, cu] = priceSide, vv = list.map(([it, q]) => q * priceOf(it)), tot = vv.reduce((a, b) => a + b, 0);
+      if (list.length === 1) T.units.push({ item: list[0][0], q: list[0][1], u: cu / list[0][1], share: cu });
+      else if (tot > 0 && vv.every(v => v > 0)) list.forEach(([it, q], i) => T.units.push({ item: it, q, u: cu * vv[i] / tot / q, share: cu * vv[i] / tot, split: 1 }));
+    }
+    return T;
+  });
+}
+let PP = null;   // player price book, across all characters; reset when data changes
+function playerPrices() {
+  if (PP) return PP;
+  const m = new Map(), get = it => { if (!m.has(it)) m.set(it, { item: it, sold: [], bought: [] }); return m.get(it); };
+  for (const T of tradesOf(EV)) for (const x of T.units) get(x.item)[T.kind === 'Sold' ? 'sold' : 'bought'].push({ ...x, ts: T.ts, who: T.who });
+  PP = new Map([...m].map(([it, p]) => [it, { ...p,
+    sellUnit: p.sold.length ? median(p.sold.map(x => x.u)) : null, buyUnit: p.bought.length ? median(p.bought.map(x => x.u)) : null,
+    soldQty: p.sold.reduce((a, x) => a + x.q, 0), boughtQty: p.bought.reduce((a, x) => a + x.q, 0),
+    last: [...p.sold, ...p.bought].map(x => x.ts).sort().pop() }]));
+  return PP;
+}
+const playerPriceOf = it => playerPrices().get(it)?.sellUnit ?? null;
+const itemsTxt = (list, cu) => [...list.map(([it, q]) => `${q > 1 ? q + '× ' : ''}${it}`), ...(cu ? [coin(cu)] : [])].join(', ') || '—';
+const mult = x => x >= 10 ? `${Math.round(x)}×` : `${dec(x, 1)}×`;
+const TRADE_COL = { Sold: 'var(--s6)', Bought: 'var(--spend)', Swapped: 'var(--s7)', Gave: 'var(--s4)', 'Gift or Tip': 'var(--s5)', Received: 'var(--s1)', Coin: 'var(--coin)' };
+function playerBookCard() {
+  const pp = [...playerPrices().values()];
+  return !pp.length ? '' : card('Player Price Book', 'What players paid you, and what you paid them, per item, from every trade across your characters. Bundles of several items are split by vendor value.', filterBox('Filter items…') + table([
+    { label: 'Item', get: p => p.item },
+    { label: 'Sold to Players', num: 1, get: p => p.sellUnit == null ? '' : coin(p.sellUnit), val: p => p.sellUnit ?? -1 },
+    { label: 'Qty Sold', num: 1, get: p => p.soldQty || '' , val: p => p.soldQty },
+    { label: 'Bought from Players', num: 1, get: p => p.buyUnit == null ? '' : coin(p.buyUnit), val: p => p.buyUnit ?? -1 },
+    { label: 'Qty Bought', num: 1, get: p => p.boughtQty || '', val: p => p.boughtQty },
+    { label: 'Vendor Price', num: 1, get: p => priceOf(p.item) ? coin(priceOf(p.item)) : '', val: p => priceOf(p.item) },
+    { label: 'Player vs. Vendor', num: 1, html: 1, get: p => { const v = priceOf(p.item), u = p.sellUnit ?? p.buyUnit; if (!v || u == null) return ''; const x = u / v; return `<span style="color:${x >= 1 ? 'var(--s6)' : 'var(--death)'}">${mult(x)}</span>`; }, val: p => priceOf(p.item) && (p.sellUnit ?? p.buyUnit) != null ? (p.sellUnit ?? p.buyUnit) / priceOf(p.item) : -1 },
+    { label: 'Last Trade', get: p => fmtTs(p.last), val: p => p.last },
+  ], pp.sort((a, b) => (b.sellUnit ?? b.buyUnit ?? 0) - (a.sellUnit ?? a.buyUnit ?? 0))), 'wide', 'var(--s6)');
+}
+function viewTrades(A) {
+  const T = tradesOf(A.mine), all = tradesOf(charEvents(A.c));
+  if (!T.length) return `<div class="grid">${card('Player Trades', all.length ? `This character has ${all.length} trades, but none in the selected range. Try All Time in the Range menu.` : 'Trades with other players show up here: what you gave, what you got, and what players pay for your items.', '<div class="empty">No trades with other players in this range</div>', 'wide', 'var(--s6)')}${playerBookCard()}</div>`;
+  const days = dayRange(A.from, A.to);
+  const s0 = T.filter(t => t.kind === 'Sold'), b0 = T.filter(t => t.kind === 'Bought');
+  const vend = list => list.reduce((a, [it, q]) => a + q * priceOf(it), 0);
+  const gotAll = T.reduce((a, t) => a + t.gotCu, 0), paidAll = T.reduce((a, t) => a + t.gaveCu, 0);
+  const sv = s0.filter(t => vend(t.gave) > 0), prem = sv.length ? sv.reduce((a, t) => a + t.gotCu, 0) / sv.reduce((a, t) => a + vend(t.gave), 0) : null;
+  const partners = countBy(T, t => t.who || 'Unknown');
+  let k = kpis(
+    kpi('Trades', num(T.length), `${s0.length} sold · ${b0.length} bought · ${T.length - s0.length - b0.length} other`, 'var(--s6)', perDayOf(days, T.map(t => ({ ...t, act: 'x' })), () => 1)),
+    kpi('Coin from Players', coin(gotAll), `${coin(perHr(gotAll, A.activeMs))} per active hour`, 'var(--coin)', perDayOf(days, T, t => t.gotCu)),
+    kpi('Coin Paid to Players', coin(paidAll), `${b0.length} purchase${b0.length === 1 ? '' : 's'}${T.some(t => t.kind === 'Gift or Tip') ? ` · ${coin(T.filter(t => t.kind === 'Gift or Tip').reduce((a, t) => a + t.gaveCu, 0))} in gifts and tips` : ''}`, 'var(--spend)', perDayOf(days, T, t => t.gaveCu)),
+    kpi('Net from Trading', coin(gotAll - paidAll), 'coin in − coin out', 'var(--s7)'),
+    kpi('Players vs. Vendor', prem == null ? '—' : mult(prem), prem == null ? 'no priced sales yet' : `players paid ${prem >= 1 ? 'more' : 'less'} than a vendor would`, 'var(--vendor)'),
+    kpi('Trade Partners', num(partners.length), partners[0] ? `most with ${partners[0][0]} (${partners[0][1]})` : '', 'var(--group)'),
+  );
+  let h = k + '<div class="grid">';
+  h += card('Coin from Trades per Day', 'Coin received from and paid to players', legend([{ label: 'Received', color: 'var(--s6)' }, { label: 'Paid', color: 'var(--spend)' }]) +
+    chart('c-tr-day', el => columnChart(el, days, [{ label: 'Received', color: 'var(--s6)', values: perDayOf(days, T, t => t.gotCu) }, { label: 'Paid', color: 'var(--spend)', values: perDayOf(days, T, t => t.gaveCu) }], coinShort, { tipFmt: coin })), 'wide', 'var(--s6)');
+  h += card('Trade Partners', 'Trades per player · hover for coin each way', barList(partners.map(([w, n]) => { const L = T.filter(t => (t.who || 'Unknown') === w); return [w, n, `${coin(L.reduce((a, t) => a + t.gotCu, 0))} received · ${coin(L.reduce((a, t) => a + t.gaveCu, 0))} paid · last ${fmtTs(L[L.length - 1].ts)}`]; }), num, 'var(--group)'), '', 'var(--group)');
+  h += card('Trade Types', 'What kind of trades you make', donut(countBy(T, t => t.kind).map(([kd, n]) => [kd, n, TRADE_COL[kd]]), num, num(T.length), 'trades'), '', 'var(--s7)');
+  return h + tradeCards(A, T) + playerBookCard() + '</div>';
+}
+function tradeCards(A, T) {
+  const sold = T.filter(t => t.kind === 'Sold'), bought = T.filter(t => t.kind === 'Bought');
+  const gotCu = sold.reduce((a, t) => a + t.gotCu, 0), paidCu = bought.reduce((a, t) => a + t.gaveCu, 0);
+  const vendorOf = list => list.reduce((a, [it, q]) => a + q * priceOf(it), 0);
+  const soldVendor = sold.reduce((a, t) => a + vendorOf(t.gave), 0);
+  let h = card('Player Trades', `${T.length} trades in this range · ${sold.length} sales to players for ${coin(gotCu)}${soldVendor ? ` (a vendor would have paid ${coin(soldVendor)})` : ''} · ${bought.length} purchases for ${coin(paidCu)}`, filterBox('Filter trades…') + table([
+    { label: 'When', get: t => fmtTs(t.ts), val: t => t.ts },
+    { label: 'Player', get: t => t.who || '—' },
+    { label: 'Type', html: 1, get: t => `<span style="color:${TRADE_COL[t.kind]};font-weight:600">${t.kind}</span>`, val: t => t.kind },
+    { label: 'You Gave', wrap: 1, get: t => itemsTxt(t.gave, t.gaveCu) },
+    { label: 'You Got', wrap: 1, get: t => itemsTxt(t.got, t.gotCu) },
+    { label: 'Vendor Value', num: 1, html: 1, get: t => { const g = vendorOf(t.gave), r = vendorOf(t.got); return t.kind === 'Sold' && g ? `<span title="What a vendor pays for the items you gave">${coin(g)}</span>` : t.kind === 'Bought' && r ? `<span title="What a vendor pays for the items you got">${coin(r)}</span>` : (g || r) ? coin(g || r) : ''; }, val: t => vendorOf(t.gave) + vendorOf(t.got) },
+    { label: 'vs. Vendor', num: 1, html: 1, get: t => { const g = vendorOf(t.gave); if (t.kind !== 'Sold' || !g) return ''; const x = t.gotCu / g; return `<span style="color:${x >= 1 ? 'var(--s6)' : 'var(--death)'}" title="Coin from the player ÷ vendor value">${mult(x)}</span>`; }, val: t => t.kind === 'Sold' && vendorOf(t.gave) ? t.gotCu / vendorOf(t.gave) : -1 },
+    { label: 'Zone', get: t => zoneName(t.zone) },
+  ], T.slice().reverse(), { tall: 1 }), 'wide', 'var(--s6)');
+  if (sold.length) h += card('Sold to Players', 'Coin received from players, by item · hover for the price per item',
+    barList(countBy(sold.flatMap(t => t.units), x => x.item, x => x.share).map(([it, cu]) => { const pp = playerPrices().get(it); return [it, cu, `${num(sold.flatMap(t => t.units).filter(x => x.item === it).reduce((a, x) => a + x.q, 0))} sold · player price ${coin(pp?.sellUnit)} each${priceOf(it) ? ` · vendor ${coin(priceOf(it))}` : ''}`]; }), coin, 'var(--s6)'), '', 'var(--s6)');
+  if (bought.length) h += card('Bought from Players', 'Coin paid to players, by item',
+    barList(countBy(bought.flatMap(t => t.units), x => x.item, x => x.share).map(([it, cu]) => [it, cu, `${num(bought.flatMap(t => t.units).filter(x => x.item === it).reduce((a, x) => a + x.q, 0))} bought · ${coin(playerPrices().get(it)?.buyUnit)} each`]), coin, 'var(--spend)'), '', 'var(--spend)');
+  return h;
 }
 function spendBars(bought) {
   const rows = countBy(bought, e => spendCat(e.item), e => e.cu);
@@ -2854,7 +2957,8 @@ function viewGuide() {
     ['Overview', 'Your character at a glance: level, active time, kills, loot, where you play, and highlights from every other tab. Click <b>Open →</b> on a card to jump to its tab.'],
     ['This Session', 'Your current or most recent play session: kills, loot, coin and value as it happened, plus a shareable summary image.'],
     ['Leveling', 'Your level journey, a Level Forecast for your next levels, time spent on each level, deaths per level and levels lost to deaths. Hell levels burn.'],
-    ['Loot &amp; Coin', 'Coin from kills, loot value, vendor sales and purchases, spending by category, harvesting, and your Price Book of every price you have seen.'],
+    ['Loot &amp; Coin', 'Coin from kills, loot value, vendor sales and purchases, spending by category, harvesting, and the vendor Price Book (with player prices alongside).'],
+    ['Trades', 'Every trade with other players: what you gave and got, coin from players vs. what a vendor would pay, your trade partners, and a Player Price Book.'],
     ['Drop Rates', 'Every mob you have killed and what it dropped. Click a mob to see its drop table, or pick an item to compare where it drops. Drop Luck shows what you are overdue for.'],
     ['Farming', 'Which zones, mobs and camps are worth your time: value per hour, value per kill, kill pace and repeat kill times you can turn into spawn timers. Keep Field Notes here too.'],
     ['Items', 'Where your items came from and where they went: sold, dropped, destroyed, traded or probably still in your bags. Includes a Sell List.'],
@@ -3328,7 +3432,7 @@ function weeklyCard(A) {
     <p class="muted" style="margin:12px 0 0">${byDay.size} day${byDay.size === 1 ? '' : 's'} played${bestDay ? ` · best day ${WD[wdOfDay(bestDay[0])]} ${shortDay(bestDay[0])} (${dur(bestDay[1])})` : ''}${topZone ? ` · most time in ${esc(zoneName(topZone[0]))}` : ''}${loot.length ? ` · best loot ${loot.map(([it]) => esc(it)).join(', ')}` : ''}</p>`, 'wide', 'var(--s2)');
 }
 
-const VIEWS = { versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
+const VIEWS = { trades: viewTrades, versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
 if (!VIEWS[state.tab]) state.tab = 'overview';
 
 function render() {
@@ -3351,7 +3455,7 @@ function render() {
   const A = analyze();
   after.length = 0;
   try {
-    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
+    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus', 'trades'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
     after.forEach(f => f());
     afterRender();
   } catch (err) {
