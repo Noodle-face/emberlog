@@ -492,6 +492,8 @@ main > .grid.masonry > * { margin-bottom: 16px; }
         <label title="Gaps longer than this between ledger events count as idle, not play time">Idle after
           <select id="idle"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option></select></label>
         <label title="How loot, harvests and held items are valued everywhere">Value loot at <select id="value-at"><option value="vendor">Vendor Prices</option><option value="player">Player Prices</option></select></label>
+        <label title="Experience lost each time you die, as a share of a level. Measured from deaths that cost a level: about 11%.">XP lost per death <span><input type="number" id="death-loss" min="0" max="50" step="1" class="n" style="width:58px"> %</span></label>
+        <label title="If you usually get resurrected, how much of the lost experience the rez gives back">Usual rez <select id="rez-restore"><option value="0">None</option><option value="50">Gives back 50%</option><option value="75">Gives back 75%</option><option value="90">Gives back 90%</option><option value="95">Gives back 95%</option></select></label>
         <label>Background embers <input type="checkbox" id="embers-on"></label>
         <label>Animations <input type="checkbox" id="motion-on"></label>
       </div>
@@ -722,7 +724,7 @@ const SPENDCOL = { Spells: 'var(--s7)', Consumables: 'var(--s3)', 'Gear & Other'
 const store = (() => { try { return JSON.parse(localStorage.getItem('ledger-dash') || '{}'); } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('ledger-dash', JSON.stringify({ charKey: CHARS[state.char]?.key || state.charKey, tab: state.tab, theme: state.theme, idle: state.idle, goals: state.goals })); } catch {} };
 // Tools (wishlist, timers, counters, notes, alerts) live in their own key and travel with Export Backup.
-const TOOLS_DEFAULT = { valueAt: 'vendor', tags: {}, wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
+const TOOLS_DEFAULT = { deathLoss: 11, rezRestore: 0, valueAt: 'vendor', tags: {}, wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
 const TOOLS = (() => { try { return Object.assign(structuredClone(TOOLS_DEFAULT), JSON.parse(localStorage.getItem('emberlog-tools') || '{}')); } catch { return structuredClone(TOOLS_DEFAULT); } })();
 const saveTools = () => { try { localStorage.setItem('emberlog-tools', JSON.stringify(TOOLS)); } catch {} };
 const state = {
@@ -1129,17 +1131,25 @@ function activeByDay(A, days) {
   for (const s of A.sessions) m.set(s.day, (m.get(s.day) || 0) + s.activeMs);
   return days.map(d => (m.get(d) || 0));
 }
+// Experience lost per death, as a share of a level: the ⚙ setting (default 11%, the median measured from down-level deaths), reduced by a typical rez.
+const deathLoss = () => Math.max(0, Math.min(100, TOOLS.deathLoss ?? 11)) / 100 * (1 - Math.max(0, Math.min(100, +TOOLS.rezRestore || 0)) / 100);
+/** Level pace. Time per level is taken net of experience re-earned after deaths and scaled to a normal
+ *  (non-hell) level; progress through the current level = play time ÷ level time − deaths × loss. */
 function levelPace(A) {
-  const done = A.levels.filter(l => l.done && l.activeMs > 0);
-  const recent = done.slice(-5);
-  const avg = recent.length ? recent.reduce((a, l) => a + l.activeMs, 0) / recent.length : null;
-  const curL = A.levels.find(l => !l.done && l.level === A.maxLevel);
-  const spent = curL ? curL.activeMs : 0;
+  const loss = deathLoss(), mult = L => parseFloat(HELL[L]) || 1;
+  const recent = A.levels.filter(l => l.done && l.activeMs > 0).slice(-5);
+  const raw = recent.length ? recent.reduce((a, l) => a + l.activeMs, 0) / recent.length : null;
+  const base = recent.length ? recent.reduce((a, l) => a + l.activeMs / (mult(l.level) * (1 + l.deaths * loss)), 0) / recent.length : null;
+  const cur = A.maxLevel, curL = A.levels.find(l => !l.done && l.level === cur);
+  const spent = curL ? curL.activeMs : 0, deaths = curL ? curL.deaths : 0;
+  const avg = base != null ? base * mult(cur) : null;
+  const prog = avg ? Math.max(0, Math.min(0.99, spent / avg - deaths * loss)) : 0;
   const days = dayRange(addDays(A.to, -13) < A.from ? A.from : addDays(A.to, -13), A.to);
-  const recentActive = activeByDay(A, days).reduce((a, b) => a + b, 0);
-  const perDay = recentActive / days.length;
-  return { avg, spent, remain: avg != null ? Math.max(0, avg - spent) : null, perDay, n: recent.length };
+  const perDay = activeByDay(A, days).reduce((a, b) => a + b, 0) / days.length;
+  const timeFor = L => base * mult(L);   // play time for a whole level L
+  return { avg, raw, base, spent, deaths, loss, prog, remain: avg != null ? avg * (1 - prog) : null, perDay, n: recent.length, timeFor };
 }
+const deathNote = P => P.deaths && P.loss >= 0.005 ? ` · ${P.deaths} death${P.deaths === 1 ? '' : 's'} at this level, about ${pct(P.deaths * P.loss, 0)} of a level lost` : '';
 function eta(ms, perDay) {
   if (ms == null) return ['—', ''];
   if (!perDay) return [`~${dur(ms)}`, 'active play'];
@@ -1204,7 +1214,7 @@ function charClass(c) { const m = countBy(charEvents(c).filter(e => e.cls && (e.
 function banner(A) {
   const ch = CHARS[A.c], [lo, hi] = charBounds(A.c), H = analyze(A.c, lo, hi, null, '');
   const P = levelPace(H), L = H.maxLevel, next = L + 1;
-  const prog = P.avg ? Math.min(0.99, P.spent / P.avg) : 0;
+  const prog = P.avg ? P.prog : 0;
   const hot = HELL[next] ? 'hell' : HELL_RUMORED[next] ? 'rumor' : '';
   const R = 48, C = 2 * Math.PI * R, cls = charClass(A.c);
   const days = new Set(H.sessions.map(s => s.day)).size;
@@ -1214,7 +1224,7 @@ function banner(A) {
     <circle cx="56" cy="56" r="${R}" fill="none" stroke="var(--wash)" stroke-width="9"/>
     <circle class="${hot ? 'fire-ring' : ''}" cx="56" cy="56" r="${R}" fill="none" stroke="url(#${hot ? 'bn-fire' : 'bn-lv'})" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(C * prog).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 56 56)" opacity="${hot === 'rumor' ? .75 : 1}"/>
     <text class="lvl" x="56" y="40" text-anchor="middle">LEVEL</text><text class="lv" x="56" y="70" text-anchor="middle">${L || '—'}</text></svg>`;
-  const nextTxt = P.avg ? `<b>${pct(prog, 0)}</b> of the way to level ${next}${hot === 'hell' ? ` <span title="Hell level: ${HELL[next]} experience">🔥 hell level</span>` : hot ? ' <span title="Rumored hell level">🔥? rumored hell level</span>' : ''} · about <b>${dur(P.remain)}</b> of play left <span class="muted">(estimated from your recent pace)</span>` : 'Level up a couple of times to see your pace';
+  const nextTxt = P.avg ? `<b>${pct(prog, 0)}</b> of the way to level ${next}${hot === 'hell' ? ` <span title="Hell level: ${HELL[next]} experience">🔥 hell level</span>` : hot ? ' <span title="Rumored hell level">🔥? rumored hell level</span>' : ''} · about <b>${dur(P.remain)}</b> of play left <span class="muted" title="Each death costs about ${pct(P.loss, 0)} of a level (change it in the ⚙ menu)">(estimated from your recent pace${deathNote(P)})</span>` : 'Level up a couple of times to see your pace';
   const stat = (k, v) => `<div class="bn-stat"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`;
   return `<section class="card banner">${ring}
     <div><div class="bn-name">${esc(ch.name)}</div>
@@ -1481,7 +1491,7 @@ function highlights(A) {
   let h = '<div class="section-title">Highlights</div>';
   // Leveling: active time per level, with hell levels on fire
   const done = A.levels.filter(l => l.done), P = levelPace(A);
-  h += linkCard('leveling', 'Leveling Pace', `${dur(P.avg)} active per level lately · next level in ${eta(P.remain, P.perDay)[0]}`,
+  h += linkCard('leveling', 'Leveling Pace', `${dur(P.raw)} active per level lately · next level in ${eta(P.remain, P.perDay)[0]}`,
     `<div class="legend"><span><i style="background:var(--level)"></i>Normal</span><span><i class="flame"></i>Hell Level</span><span><i class="flame-rumor"></i>Rumored</span></div>` +
     chart('c-ov-lv', el => columnChart(el, done.map(l => l.level), [{ label: 'Active Hours', color: 'var(--level)', values: done.map(l => +(l.activeMs / 36e5).toFixed(2)) }], v => v + 'h',
       { label: l => l, title: l => `Level ${l} → ${l + 1}${HELL[l] ? ' 🔥 Hell level' : HELL_RUMORED[l] ? ' 🔥? Rumored hell level' : ''}`, tipFmt: v => dur(v * 36e5), labelGap: 26, height: 170, fiery: l => HELL[l] ? 'hell' : HELL_RUMORED[l] ? 'rumor' : false })), 'var(--level)');
@@ -1559,8 +1569,8 @@ function viewLeveling(A) {
   const [etaV, etaN] = eta(P.remain, P.perDay);
   let h = kpis(
     kpi('Levels Gained', num(A.endLevel - A.startLevel), lvLabel(A.startLevel, A.endLevel), 'var(--level)'),
-    kpi('Avg Time per Level', dur(P.avg), `active, last ${P.n} levels`, 'var(--level)', done.map(l => l.activeMs / 36e5)),
-    kpi(`To Level ${A.maxLevel + 1}`, etaV, P.remain != null ? `${dur(P.spent)} in so far · ${etaN}` : '', 'var(--s1)'),
+    kpi('Avg Time per Level', dur(P.raw), `active, last ${P.n} levels`, 'var(--level)', done.map(l => l.activeMs / 36e5)),
+    kpi(`To Level ${A.maxLevel + 1}`, etaV, P.remain != null ? `${pct(P.prog, 0)} through the level · ${etaN}${deathNote(P)}` : '', 'var(--s1)'),
     kpi('Deaths', num(A.deaths.length), `${dec(A.deaths.length / Math.max(1, done.length), 2)} per level`, 'var(--death)', done.map(l => l.deaths)),
     kpi('Levels Lost to Deaths', num(A.downs.length), `${dur(lostMs)} active to win them back`, 'var(--s8)'),
   ) + '<div class="grid">';
@@ -2078,9 +2088,9 @@ function viewRecords(A) {
   const tgtL = G.level || Math.min(A.maxLevel + 5, 60);
   let lvlHtml;
   if (tgtL > A.maxLevel && P.avg != null) {
-    const need = Math.max(0, P.avg * (tgtL - A.maxLevel) - P.spent);
+    let need = P.remain; for (let L = A.maxLevel + 1; L < tgtL; L++) need += P.timeFor(L);
     const [v, n] = eta(need, P.perDay);
-    lvlHtml = `<div class="big">${v}</div><div class="muted">${n} to reach level ${tgtL} (${dur(P.avg)} active per level recently, ${dur(P.perDay)} played per day)</div>`;
+    lvlHtml = `<div class="big">${v}</div><div class="muted">${n} to reach level ${tgtL} (${dur(P.raw)} active per level recently, scaled for hell levels and deaths, ${dur(P.perDay)} played per day)</div>`;
   } else lvlHtml = `<div class="big">${tgtL <= A.maxLevel ? 'Reached ✓' : '—'}</div>`;
   const lvProg = Math.min(1, Math.max(0, (A.maxLevel - A.startLevel) / Math.max(1, tgtL - A.startLevel)));
   const netRate = perHr(A.tot.net, A.activeMs);
@@ -3013,7 +3023,7 @@ function viewGuide() {
       <li><b>Active time</b> counts the time between Ledger events, skipping pauses longer than your idle setting.</li>
       <li><b>Item values</b> come from vendor prices you've seen. Turn on <b>⚙ → Value Loot At: Player Prices</b> to use what players paid instead, for any item you've traded. Items with no price yet are left out of value totals.</li>
       <li><b>Est. Value/hr</b> adds kill coin and the value of what you looted and harvested, per active hour.</li>
-      <li>The <b>level ring</b> on the Overview banner and the <b>Level Forecast</b> estimate your progress from how long your recent levels took. The forecast also scales for hell levels and uses your usual play schedule for dates.</li>
+      <li>The <b>level ring</b> on the Overview banner and the <b>Level Forecast</b> estimate your progress from how long your recent levels took. Both scale for hell levels and subtract experience lost to deaths (about 11% of a level each by default, measured from deaths that cost a level; set it, and how much your usual rez gives back, in the ⚙ menu). The forecast uses your usual play schedule for dates.</li>
       <li><b>Drop Luck</b> uses the drop rates you've seen. "Still Waiting" is the share of hunters who would go that many kills without the drop.</li></ul>`)}
   ${sec('privacy', 'Privacy', 'var(--s6)', `<p>🔒 Your files are read by your browser and never uploaded anywhere. Emberlog has no server, accounts or tracking. Your data stays in this browser until you clear it.</p>
     <p>Found a bug or have an idea? <a href="https://github.com/Noodle-face/emberlog/issues" target="_blank" rel="noopener">Send feedback</a>.</p>`)}
@@ -3261,8 +3271,7 @@ const hellMult = L => parseFloat(HELL[L]) || 1;
 function forecastCard(A) {
   const c = A.c, H = fullA(c), done = H.levels.filter(l => l.done && l.activeMs > 0).slice(-5);
   if (done.length < 2) return '';
-  const base = done.reduce((a, l) => a + l.activeMs / hellMult(l.level), 0) / done.length;
-  const cur = H.maxLevel, curL = H.levels.find(l => !l.done && l.level === cur), spent = curL ? curL.activeMs : 0;
+  const P = levelPace(H), base = P.base, cur = H.maxLevel;
   const [, hi] = charBounds(c), days28 = dayRange(addDays(hi, -27), hi), act = activeByDay(H, days28);
   const perWd = new Array(7).fill(0); days28.forEach((d, i) => { perWd[wdOfDay(d)] += act[i] / 4; });
   const weekly = perWd.reduce((a, b) => a + b, 0);
@@ -3270,15 +3279,15 @@ function forecastCard(A) {
   const dateFor = need => { if (!weekly) return null; let d = start, acc = 0; for (let i = 0; i < 1000; i++) { d = addDays(d, 1); acc += perWd[wdOfDay(d)]; if (acc >= need) return d; } return null; };
   const rows = []; let cum = 0;
   for (let L = cur; L < Math.min(cur + 6, 60); L++) {
-    const est = base * hellMult(L), need = L === cur ? Math.max(0, est - spent) : est;
+    const est = base * hellMult(L), need = L === cur ? P.remain : est;
     cum += need; rows.push({ L, est, need, cum, date: dateFor(cum) });
   }
   if (!rows.length) return '';
   const r0 = rows[0], day = d => d ? `${WD[wdOfDay(d)]} ${shortDay(d)}` : '—';
-  return card('Level Forecast', `Based on your last ${done.length} levels (${dur(base)} of play per normal level, scaled up for hell levels) and your play over the last 4 weeks (${dur(weekly)} a week)`,
+  return card('Level Forecast', `Based on your last ${done.length} levels (${dur(base)} of play per normal level, scaled up for hell levels, with about ${pct(P.loss, 0)} of a level lost per death) and your play over the last 4 weeks (${dur(weekly)} a week)${P.deaths ? `. You've died ${P.deaths} time${P.deaths === 1 ? '' : 's'} at level ${cur}, which is already counted.` : ''}`,
     `<div class="big" style="font-size:22px;margin:2px 0 6px">Level ${r0.L + 1} in about ${dur(r0.need)} of play${r0.date ? `, around ${day(r0.date)}` : ''}</div>` +
     `<div class="scroll"><table><thead><tr><th>Level</th><th class="num">Time at Level</th><th class="num">Play Time Needed</th><th class="num">Around</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td>${r.L} → ${r.L + 1}${HELL[r.L] ? ` <span title="Hell level: ${HELL[r.L]} experience">🔥 ${HELL[r.L]}</span>` : HELL_RUMORED[r.L] ? ' <span title="Rumored hell level, not counted in the estimate">🔥?</span>' : ''}</td><td class="num">${r.L === cur ? `${dur(r.need)} left` : dur(r.est)}</td><td class="num">${dur(r.cum)}</td><td class="num">${day(r.date)}</td></tr>`).join('') +
+    rows.map(r => `<tr><td>${r.L} → ${r.L + 1}${HELL[r.L] ? ` <span title="Hell level: ${HELL[r.L]} experience">🔥 ${HELL[r.L]}</span>` : HELL_RUMORED[r.L] ? ' <span title="Rumored hell level, not counted in the estimate">🔥?</span>' : ''}</td><td class="num">${r.L === cur ? `${dur(r.need)} left (${pct(P.prog, 0)} done)` : dur(r.est)}</td><td class="num">${dur(r.cum)}</td><td class="num">${day(r.date)}</td></tr>`).join('') +
     '</tbody></table></div>', 'wide', 'var(--level)');
 }
 
@@ -3561,6 +3570,10 @@ main.addEventListener('click', ev => {
 const embersOn = document.getElementById('embers-on'), motionIn = document.getElementById('motion-on');
 const valueAt = document.getElementById('value-at'); valueAt.value = TOOLS.valueAt === 'player' ? 'player' : 'vendor';
 valueAt.addEventListener('change', () => { TOOLS.valueAt = valueAt.value; saveTools(); memo.clear(); render(); toast(valueAt.value === 'player' ? 'Loot is now valued at player prices where you have them, vendor prices otherwise.' : 'Loot is now valued at vendor prices.'); });
+const deathIn = document.getElementById('death-loss'), rezIn = document.getElementById('rez-restore');
+deathIn.value = TOOLS.deathLoss ?? 11; rezIn.value = String(TOOLS.rezRestore || 0);
+deathIn.addEventListener('change', () => { const v = Math.max(0, Math.min(50, +deathIn.value || 0)); deathIn.value = v; TOOLS.deathLoss = v; saveTools(); memo.clear(); render(); });
+rezIn.addEventListener('change', () => { TOOLS.rezRestore = +rezIn.value; saveTools(); memo.clear(); render(); });
 embersOn.checked = TOOLS.embers !== false; motionIn.checked = TOOLS.motion !== false;
 embersOn.addEventListener('change', () => { TOOLS.embers = embersOn.checked; saveTools(); setEmbers(); });
 motionIn.addEventListener('change', () => { TOOLS.motion = motionIn.checked; saveTools(); });
