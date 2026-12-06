@@ -139,7 +139,7 @@ details.data .scroll { max-height: 260px; margin-top: 6px; }
 .progress i { display: block; height: 100%; border-radius: 5px; }
 .big { font-size: 22px; font-weight: 600; }
 #controls { display: contents; }
-body.no-data #controls, body.no-data nav.tabs button[data-tab], body.no-data #data-menu, body.no-data #view-menu { display: none !important; }
+body.no-data #controls, body.no-data nav.tabs button[data-tab]:not([data-tab="guide"]), body.no-data #data-menu, body.no-data #view-menu { display: none !important; }
 .welcome > svg.logo { margin: 0 auto; display: block; }
 details.menu { position: relative; align-self: center; margin-right: 8px; }
 details.menu summary { white-space: nowrap; list-style: none; cursor: pointer; padding: 3px 10px; border: 1px solid var(--ring); border-radius: 6px; font-size: 14px; }
@@ -335,6 +335,37 @@ main > .grid.masonry > * { margin-bottom: 16px; }
 /* range + view menu */
 #custom-dates { display: inline-flex; gap: 10px 14px; flex-wrap: wrap; }
 #custom-dates[hidden] { display: none; }
+#days-chip { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+#days-chip[hidden] { display: none; }
+#days-chip .linkish { color: var(--s2); font-weight: 600; }
+#day-picker { position: fixed; z-index: 30; top: 76px; left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 100px); overflow: auto; }
+#day-picker[hidden] { display: none; }
+#day-picker .months { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0 14px; }
+#day-picker .mo b { display: block; font-family: var(--display); font-size: 13px; margin-bottom: 6px; }
+#day-picker .mo .g { display: grid; grid-template-columns: repeat(7, 30px); gap: 4px; }
+#day-picker .mo .g i { font-style: normal; font-size: 10px; color: var(--ink-2); text-align: center; }
+#day-picker .dp { width: 30px; height: 30px; padding: 0; border-radius: 7px; font-size: 12px; border: 1px solid var(--ring); color: var(--ink); background: var(--wash); }
+#day-picker .dp[disabled] { opacity: .3; cursor: default; background: none; }
+#day-picker .dp.on { outline: 2px solid var(--s2); outline-offset: 1px; color: #fff; text-shadow: 0 1px 2px #0008; }
+#day-picker .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#day-picker .row .spacer { flex: 1; }
+#day-picker .primary { border: 0; border-radius: 8px; padding: 7px 14px; color: #fff; background: linear-gradient(180deg, #f47230, #c0260f); }
+.cal .d[data-day] { cursor: pointer; }
+.cal .d.picked { outline: 2px solid var(--s2); outline-offset: 1px; }
+.guide { max-width: 980px; margin: 0 auto; }
+.guide .card p, .guide .card li { line-height: 1.55; }
+.guide .card ul { margin: 6px 0; padding-left: 20px; }
+.guide .card li { margin: 4px 0; }
+.guide table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.guide td { padding: 7px 8px; border-top: 1px solid var(--ring); vertical-align: top; }
+.guide td:first-child { white-space: nowrap; font-weight: 600; color: var(--ink); width: 1%; }
+.guide kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1px solid var(--ring); border-bottom-width: 2px; border-radius: 4px; background: var(--wash); }
+.guide .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+.guide > .card, .guide > .grid { margin-bottom: 16px; }
+.guide td:last-child { white-space: normal; width: auto; }
+.guide table { table-layout: fixed; }
+.guide td:first-child { width: 120px; }
+.guide code { background: var(--wash); border: 1px solid var(--ring); border-radius: 5px; padding: 1px 5px; font-size: 12px; word-break: break-all; }
 #view-menu .menu-body label { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 10px; color: var(--ink-2); }
 .share-btns { display: inline-flex; gap: 6px; margin-left: auto; }
 /* phones */
@@ -399,11 +430,12 @@ main > .grid.masonry > * { margin-bottom: 16px; }
       <g fill="#8d8f96" stroke="#5c5e66" stroke-width=".8"><ellipse cx="6.5" cy="25.5" rx="3" ry="2.2"/><ellipse cx="11.5" cy="27.4" rx="3" ry="2.1"/><ellipse cx="17" cy="27.8" rx="3.1" ry="2.1"/><ellipse cx="22.4" cy="27" rx="3" ry="2.1"/><ellipse cx="26.6" cy="24.8" rx="2.7" ry="2.1"/></g></svg>Emberlog</h1>
     <span id="controls">
     <label class="muted">Character <select id="char"></select></label>
-    <label class="muted">Range <select id="range"><option value="all">All Time</option><option value="30">Last 30 Days</option><option value="7">Last 7 Days</option><option value="1">Last Day</option><option value="custom">Custom…</option></select></label>
+    <label class="muted">Range <select id="range"><option value="all">All Time</option><option value="30">Last 30 Days</option><option value="7">Last 7 Days</option><option value="1">Last Day</option><option value="custom">Custom…</option><option value="pick">Pick Days…</option></select></label>
     <span id="custom-dates" hidden>
       <label class="muted">From <input type="date" id="from"></label>
       <label class="muted">To <input type="date" id="to"></label>
     </span>
+    <span id="days-chip" hidden><button class="linkish" id="days-edit" title="Change which days are shown"></button><button class="linkish" id="days-clear" title="Go back to the range you had before">✕</button></span>
     </span>
   </div>
   <nav class="tabs" role="tablist">
@@ -420,6 +452,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <button data-tab="compare">Characters</button>
     <button data-tab="tools">Tools</button>
     <button data-tab="log">Event Log</button>
+    <button data-tab="guide">Guide</button>
     <span class="spacer"></span>
     <button id="live-btn" title="Watch your Ledger folder and update as you play"><span class="ld"></span><span id="live-lbl">Go Live</span></button>
     <details class="menu" id="data-menu">
@@ -449,6 +482,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
   </nav>
 </header>
 <main id="main"></main>
+<div id="day-picker" class="card" role="dialog" aria-label="Pick days" hidden></div>
 <footer>Emberlog (beta) · Fan-made and not affiliated with Niche Worlds Cult · Your Ledger never leaves this browser · <a href="https://github.com/Noodle-face/emberlog/issues" target="_blank" rel="noopener">Send Feedback</a></footer>
 <div class="tip" id="tip"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -687,7 +721,7 @@ function charBounds(c = state.char) {
 }
 function applyPreset(p) {
   const [lo, hi] = charBounds();
-  state.preset = p; state.to = hi;
+  state.preset = p; state.to = hi; state.days = null; state.daysPrev = null;
   state.from = p === 'all' ? lo : [lo, addDays(hi, -(+p - 1))].sort().pop();
 }
 
@@ -711,10 +745,11 @@ function agg(m, ms) {
 }
 
 const memo = new Map();
-function analyze(c = state.char, from = state.from, to = state.to) {
-  const key = [c, from, to, state.idle].join('|');
+function analyze(c = state.char, from = state.from, to = state.to, days = (c === state.char && from === state.from && to === state.to) ? state.days : null) {
+  const key = [c, from, to, state.idle, days ? days.join(',') : ''].join('|');
   if (memo.has(key)) return memo.get(key);
-  const list = charEvents(c).filter(e => e.day >= from && e.day <= to);
+  const pick = days ? new Set(days) : null;
+  const list = charEvents(c).filter(e => e.day >= from && e.day <= to && (!pick || pick.has(e.day)));
   const idleMs = state.idle * 60000;
   const A = { c, list, from, to, idleMs };
   A.mine = list.filter(e => !e.soc);
@@ -1180,7 +1215,7 @@ function calendar(A, width = 900) {
     }
     const x = byDay.get(d), inR = d >= start && d <= end;
     const a = x ? 22 + 78 * (x.ms / max) : 0;
-    cells += `<span class="d ${inR ? '' : 'out'}" style="grid-column:${week};grid-row:${wd(d) + 2};${x ? `background:color-mix(in srgb, var(--group) ${a.toFixed(0)}%, var(--heat0))` : ''}" ${inR ? `data-tip="${esc(`<b>${WD[wd(d)]} ${shortDay(d)}</b>` + (x ? tipRow('Active', dur(x.ms), 'var(--group)') + tipRow('Sessions', x.n) + tipRow('Kills', num(x.kills), 'var(--kill)') + tipRow('Est. Value', plainCoin(coin(x.value)), 'var(--coin)') : '<div class="muted">Didn’t play</div>'))}"` : ''}></span>`;
+    cells += `<span class="d ${inR ? '' : 'out'}${state.days && state.days.includes(d) ? ' picked' : ''}" ${x && inR ? `data-day="${d}"` : ''} style="grid-column:${week};grid-row:${wd(d) + 2};${x ? `background:color-mix(in srgb, var(--group) ${a.toFixed(0)}%, var(--heat0))` : ''}" ${inR ? `data-tip="${esc(`<b>${WD[wd(d)]} ${shortDay(d)}</b>` + (x ? tipRow('Active', dur(x.ms), 'var(--group)') + tipRow('Sessions', x.n) + tipRow('Kills', num(x.kills), 'var(--kill)') + tipRow('Est. Value', plainCoin(coin(x.value)), 'var(--coin)') : '<div class="muted">Didn’t play</div>'))}"` : ''}></span>`;
     if (d > addDays(end, 7)) break;
   }
   const cs = Math.max(14, Math.min(30, Math.floor((width - 360) / Math.max(1, week)) - 4));
@@ -1827,7 +1862,8 @@ function viewSessions(A) {
     kpi('Best Kills/hr', rated.length ? dec(Math.max(...rated.map(s => perHr(s.kills, s.activeMs)))) : '—', `avg ${dec(perHr(A.tot.kills, totalMs))}`, 'var(--kill)', rate[0].values),
     kpi('Best Value/hr', rated.length ? coin(Math.max(...rated.map(s => perHr(s.value, s.activeMs)))) : '—', `avg ${coin(perHr(A.tot.value, totalMs))}`, 'var(--coin)', vph[0].values),
   ) + '<div class="grid">';
-  h += card('Play Calendar', 'Active time per day · hover a day for details', chart('c-cal', el => { el.innerHTML = calendar(A, el.clientWidth); }), 'wide', 'var(--group)');
+  const calA = state.days && state.daysPrev ? analyze(state.char, state.daysPrev.from, state.daysPrev.to, null) : A;
+  h += card('Play Calendar', state.days ? 'Picked days are outlined · click a day to show just that day, Ctrl-click to add or remove days' : 'Active time per day · click a day to look at just that day, Ctrl-click to pick several', chart('c-cal', el => { el.innerHTML = calendar(calA, el.clientWidth); }), 'wide', 'var(--group)');
   h += card('Session Length', 'Each bar is one session, oldest → newest. Click a bar to open its events.', legend(len) + chart('c-slen', el => columnChart(el, idx, len, v => v + 'h', { label: sl, title: st, tipFmt: v => dur(v * 36e5), height: 200, onClick: i => openSession(chron[i]) })), 'wide', 'var(--group)');
   h += '<div class="pair">' + card('Kills per Active Hour', 'By session', chart('c-srate', el => columnChart(el, idx, rate, num, { label: sl, title: st, tipFmt: v => v.toFixed(1), height: 190, onClick: i => openSession(chron[i]) })), '', 'var(--kill)');
   h += card('Value per Active Hour', 'By session: kill coin + loot & harvest value', chart('c-svph', el => columnChart(el, idx, vph, coinShort, { label: sl, title: st, tipFmt: coin, height: 190, onClick: i => openSession(chron[i]) })), '', 'var(--coin)') + '</div>';
@@ -2234,7 +2270,7 @@ function renderWelcome() {
     <p class="lead">Stats, drop rates, leveling pace and session history from your Monsters &amp; Memories Ledger.</p>
     <button class="primary" id="w-pick">Choose Ledger Folder</button>
     <div class="dropzone">…or drag the folder onto this page</div>
-    <div><button class="linkish" id="w-basic">Folder picker not working? Use the basic one</button> · <button class="linkish" id="w-backup">Import an Emberlog backup</button></div>
+    <div><button class="linkish" id="w-basic">Folder picker not working? Use the basic one</button> · <button class="linkish" id="w-backup">Import an Emberlog backup</button> · <button class="linkish" id="w-guide">How to use Emberlog</button></div>
     <div class="busy" id="busy"></div>
     <details>
       <summary>Where is my Ledger?</summary>
@@ -2249,6 +2285,7 @@ function renderWelcome() {
   document.getElementById('w-pick').onclick = () => pickFolder();
   document.getElementById('w-basic').onclick = () => pickFolder(true);
   document.getElementById('w-backup').onclick = () => document.getElementById('backup-input').click();
+  document.getElementById('w-guide').onclick = () => { state.tab = 'guide'; history.replaceState(null, '', '#guide'); render(); };
 }
 
 // menu, inputs, drag & drop
@@ -2782,23 +2819,94 @@ main.addEventListener('click', ev => { const b = ev.target.closest('[data-note]'
 // ---------- shell ----------
 const charSel = document.getElementById('char');
 const fromIn = document.getElementById('from'), toIn = document.getElementById('to'), idleSel = document.getElementById('idle');
-const VIEWS = { overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
+
+// ---------- Guide tab ----------
+function viewGuide() {
+  const noData = !CHARS.length;
+  const sec = (id, title, color, body) => `<section class="card" id="g-${id}"><h2>${iconFor(color)}${title}</h2>${body}</section>`;
+  const tabs = [
+    ['Overview', 'Your character at a glance: level, active time, kills, loot, where you play, and highlights from every other tab. Click <b>Open →</b> on a card to jump to its tab.'],
+    ['This Session', 'Your current or most recent play session: kills, loot, coin and value as it happened, plus a shareable summary image.'],
+    ['Leveling', 'Your level journey, time spent on each level, deaths per level and levels lost to deaths. Hell levels burn.'],
+    ['Loot &amp; Coin', 'Coin from kills, loot value, vendor sales and purchases, spending by category, harvesting, and your Price Book of every price you have seen.'],
+    ['Drop Rates', 'Every mob you have killed and what it dropped. Click a mob to see its drop table, or pick an item to compare where it drops.'],
+    ['Farming', 'Which zones and mobs are worth your time: value per hour, value per kill and kill pace. Keep Field Notes on mobs here too.'],
+    ['Items', 'Where your items came from and where they went: sold, dropped, destroyed, traded or probably still in your bags. Includes a Sell List.'],
+    ['Group', 'Who you group with, grouped vs. solo play, kills by party member and a Loot Split calculator.'],
+    ['Sessions', 'Every play session, plus a Play Calendar with streaks. Click a day on the calendar to look at just that day.'],
+    ['Records', 'Personal bests, your latest session against your average and best, and level and coin goals. Shareable as an image.'],
+    ['Characters', 'All your characters side by side.'],
+    ['Tools', 'Wishlist, spawn timers, placeholder counters and field notes.'],
+    ['Event Log', 'Every Ledger event, searchable and filterable, with CSV export and a loot split for any stretch of time.'],
+  ];
+  return `<div class="guide">
+  ${noData ? '<div style="margin:0 0 14px"><button class="linkish" id="g-back">← Back to Start</button></div>' : ''}
+  <section class="card"><h2>${iconFor('var(--s2)')}How to Use Emberlog</h2>
+    <p>Emberlog turns the Ledger that Monsters &amp; Memories writes on your computer into stats, drop rates, leveling pace and session history. Here's everything you need to get going.</p>
+    <div class="toc"><a href="#g-start">Getting Started</a><a href="#g-days">Choosing Days</a><a href="#g-tabs">The Tabs</a><a href="#g-tips">Tips</a><a href="#g-keep">Keeping Your History</a><a href="#g-numbers">About the Numbers</a><a href="#g-privacy">Privacy</a></div></section>
+  <div class="grid">
+  ${sec('start', 'Getting Started', 'var(--s1)', `<ol style="padding-left:20px;margin:6px 0">
+      <li>Click <b>Choose Ledger Folder</b> and pick your <b>Monsters and Memories</b> folder, or drag that folder onto the page.</li>
+      <li>Emberlog finds every server and character inside it. Switch characters with the <b>Character</b> menu at the top.</li>
+      <li>After you play, open <b>Data → Refresh from Last Folder</b> (or load the folder again) to bring in your newest sessions.</li></ol>
+    <p><b>Where is the folder?</b><br>Windows: <code>C:\\Users\\&lt;you&gt;\\AppData\\LocalLow\\Niche Worlds Cult\\Monsters and Memories</code><br>
+    AppData is hidden: paste <code>%USERPROFILE%\\AppData\\LocalLow\\Niche Worlds Cult</code> into the picker's address bar.<br>
+    Linux (Proton / Wine): <code>&lt;wine prefix&gt;/drive_c/users/steamuser/AppData/LocalLow/Niche Worlds Cult/Monsters and Memories</code></p>
+    <p><b>Using Brave?</b> Brave turns off the Choose button by default. Drag the folder onto the page instead.</p>`)}
+  ${sec('days', 'Choosing Days', 'var(--s2)', `<p>The <b>Range</b> menu at the top decides which days every tab looks at.</p>
+    <ul><li><b>All Time</b>, <b>Last 30 Days</b>, <b>Last 7 Days</b> or <b>Last Day</b> for quick views.</li>
+      <li><b>Custom…</b> to pick a start and end date.</li>
+      <li><b>Pick Days…</b> to choose exactly which days to include, even days that aren't next to each other. Shift-click selects a run of days, and there are shortcuts for weekends, weekdays and your last 7 days played.</li>
+      <li>On the <b>Sessions</b> tab, click a day on the Play Calendar to see only that day. <kbd>Ctrl</kbd>-click adds more days.</li></ul>
+    <p>While you're looking at picked days, their name appears next to the Range menu. Click it to change the days, or click <b>✕</b> to go back to the range you had before.</p>`)}
+  ${sec('tips', 'Tips', 'var(--coin)', `<ul>
+      <li><b>Hover</b> any bar, point, square or row for the details behind it.</li>
+      <li>Most charts have a <b>Data Table</b> link underneath with the exact numbers.</li>
+      <li><b>Copy Image</b> and <b>Save Image</b> on This Session and Records make a summary card ready to paste into Discord.</li>
+      <li><b>Data → Hide Other Players' Names</b> swaps everyone else's name for "Player 1", "Player 2" and so on, which is handy when streaming or sharing screenshots.</li>
+      <li>The <b>⚙</b> menu sets how long a pause counts as idle (idle time isn't counted as play time) and turns the background embers and animations on or off.</li>
+      <li>The theme button switches between <b>Dark</b> and <b>Parchment</b>.</li></ul>`)}
+  ${sec('keep', 'Keeping Your History', 'var(--group)', `<p>The game deletes Ledger days older than about 30 days. Emberlog keeps a copy of everything you've loaded in this browser, so <b>loading your folder every week or two keeps your full history</b>.</p>
+    <ul><li><b>Data → Export Backup</b> saves everything (your Ledger history, goals, wishlist, timers and notes) to one file.</li>
+      <li><b>Data → Import Backup</b> brings it back, for example on a new computer or another browser.</li>
+      <li><b>Data → Clear All Data</b> removes everything Emberlog has stored.</li></ul>`)}
+  ${sec('numbers', 'About the Numbers', 'var(--level)', `<ul>
+      <li><b>Active time</b> counts the time between Ledger events, skipping pauses longer than your idle setting.</li>
+      <li><b>Item values</b> come from vendor prices you've seen. Items you've never sold or bought are left out of value totals.</li>
+      <li><b>Est. Value/hr</b> adds kill coin and the value of what you looted and harvested, per active hour.</li>
+      <li>The <b>level ring</b> on the Overview banner estimates your progress from how long your recent levels took.</li></ul>`)}
+  ${sec('privacy', 'Privacy', 'var(--s6)', `<p>🔒 Your files are read by your browser and never uploaded anywhere. Emberlog has no server, accounts or tracking. Your data stays in this browser until you clear it.</p>
+    <p>Found a bug or have an idea? <a href="https://github.com/Noodle-face/emberlog/issues" target="_blank" rel="noopener">Send feedback</a>.</p>`)}
+  </div>
+  ${sec('tabs', 'The Tabs', 'var(--s7)', `<table>${tabs.map(([t, d]) => `<tr><td>${t}</td><td>${d}</td></tr>`).join('')}</table>`)}
+  </div>`;
+}
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'g-back') { state.tab = 'overview'; history.replaceState(null, '', '#overview'); render(); }
+  const a = ev.target.closest('.guide .toc a'); if (a) { ev.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+});
+const VIEWS = { guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
 if (!VIEWS[state.tab]) state.tab = 'overview';
 
 function render() {
   hideTip();
-  if (!CHARS.length) { renderWelcome(); return; }
+  if (!CHARS.length) {
+    if (state.tab === 'guide') { document.body.classList.add('no-data'); document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === 'guide')); main.innerHTML = viewGuide(); return; }
+    renderWelcome(); return;
+  }
   charSel.value = state.char; idleSel.value = state.idle;
   const [lo, hi] = charBounds();
   fromIn.min = toIn.min = lo; fromIn.max = toIn.max = hi;
   fromIn.value = state.from; toIn.value = state.to;
-  rangeSel.value = state.preset || 'custom'; customDates.hidden = !!state.preset;
+  rangeSel.value = state.days ? 'pick' : (state.preset || 'custom'); customDates.hidden = !!state.preset || !!state.days;
+  daysChip.hidden = !state.days;
+  if (state.days) { daysEdit.textContent = state.days.length === 1 ? `${WD[(new Date(state.days[0] + 'T00:00:00Z').getUTCDay() + 6) % 7]} ${shortDay(state.days[0])}` : `${state.days.length} Days Picked`; daysEdit.title = 'Showing only: ' + state.days.map(shortDay).join(', ') + '. Click to change.'; }
   document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
   if (!VIEWS[state.tab]) state.tab = 'overview';
   const A = analyze();
   after.length = 0;
   try {
-    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
+    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
     after.forEach(f => f());
     afterRender();
   } catch (err) {
@@ -2810,15 +2918,90 @@ function render() {
 
 charSel.addEventListener('change', () => { state.char = +charSel.value; state.charKey = CHARS[state.char].key; state.log.t0 = state.log.t1 = null; state.drops = { mob: null, item: null }; applyPreset(state.preset || 'all'); save(); render(); });
 idleSel.addEventListener('change', () => { state.idle = +idleSel.value; save(); render(); });
-fromIn.addEventListener('change', () => { if (fromIn.value) { state.from = fromIn.value; if (state.to < state.from) state.to = state.from; state.preset = ''; render(); } });
-toIn.addEventListener('change', () => { if (toIn.value) { state.to = toIn.value; if (state.from > state.to) state.from = state.to; state.preset = ''; render(); } });
+fromIn.addEventListener('change', () => { if (fromIn.value) { state.days = state.daysPrev = null; state.from = fromIn.value; if (state.to < state.from) state.to = state.from; state.preset = ''; render(); } });
+toIn.addEventListener('change', () => { if (toIn.value) { state.days = state.daysPrev = null; state.to = toIn.value; if (state.from > state.to) state.from = state.to; state.preset = ''; render(); } });
 document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; history.replaceState(null, '', '#' + state.tab); save(); render(); }));
 const themeBtn = document.getElementById('theme');
 function applyTheme() { document.documentElement.dataset.theme = state.theme; themeBtn.textContent = state.theme === 'dark' ? '☾ Dark' : '📜 Parchment'; themeBtn.title = 'Switch theme'; }
 themeBtn.addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'parchment' : 'dark'; applyTheme(); save(); render(); });
 // range dropdown, custom dates, view settings
 const rangeSel = document.getElementById('range'), customDates = document.getElementById('custom-dates');
-rangeSel.addEventListener('change', () => { if (rangeSel.value === 'custom') { state.preset = ''; customDates.hidden = false; fromIn.focus(); } else { applyPreset(rangeSel.value); render(); } });
+rangeSel.addEventListener('change', () => {
+  if (rangeSel.value === 'pick') { openDayPicker(); return; }
+  if (rangeSel.value === 'custom') { state.days = state.daysPrev = null; state.preset = ''; customDates.hidden = false; daysChip.hidden = true; fromIn.focus(); render(); return; }
+  applyPreset(rangeSel.value); render();
+});
+// ---------- pick days ----------
+const daysChip = document.getElementById('days-chip'), daysEdit = document.getElementById('days-edit'), dayPicker = document.getElementById('day-picker');
+function setDays(days) {
+  days = [...new Set(days)].sort();
+  if (!days.length) { clearDays(); return; }
+  if (!state.days) state.daysPrev = { preset: state.preset, from: state.from, to: state.to };
+  state.days = days; state.preset = ''; state.from = days[0]; state.to = days[days.length - 1];
+  render();
+}
+function clearDays() {
+  const p = state.daysPrev; state.days = state.daysPrev = null;
+  if (p && p.preset) applyPreset(p.preset); else if (p) { state.preset = ''; state.from = p.from; state.to = p.to; } else applyPreset('all');
+  render();
+}
+daysEdit.addEventListener('click', () => openDayPicker());
+document.getElementById('days-clear').addEventListener('click', clearDays);
+function openDayPicker() {
+  const c = state.char, [lo, hi] = charBounds(c), H = analyze(c, lo, hi, null);
+  const ms = new Map(); for (const s of H.sessions) ms.set(s.day, (ms.get(s.day) || 0) + s.activeMs);
+  const played = [...ms.keys()].sort(), max = Math.max(1, ...ms.values());
+  let sel = new Set(state.days || []), anchor = null;
+  const wdOf = d => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  const months = [...new Set(dayRange(lo, hi).map(d => d.slice(0, 7)))];
+  const draw = () => {
+    const tot = [...sel].reduce((a, d) => a + (ms.get(d) || 0), 0);
+    let h = `<h2>${icon('time')}Pick Days</h2><p class="sub">Click days to show only those days. Shift-click to select a run of days. Shaded days are days you played; brighter means longer.</p>
+      <div class="row"><button class="linkish" data-q="all">All Days Played</button><button class="linkish" data-q="wkend">Weekends</button><button class="linkish" data-q="wkday">Weekdays</button><button class="linkish" data-q="last7">Last 7 Days Played</button><button class="linkish" data-q="none">Clear</button></div><div class="months">`;
+    for (const mo of months) {
+      const first = mo + '-01', days = dayRange(first, addDays(mo + '-28', 4)).filter(d => d.slice(0, 7) === mo);
+      h += `<div class="mo"><b>${MON[+mo.slice(5) - 1]} ${mo.slice(0, 4)}</b><div class="g">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<i>${x}</i>`).join('')}${'<span></span>'.repeat(wdOf(first))}`;
+      for (const d of days) {
+        const m = ms.get(d), on = sel.has(d);
+        const bg = m ? `background:color-mix(in srgb, var(--s2) ${(on ? 70 : 18 + 42 * m / max).toFixed(0)}%, var(--wash))` : '';
+        h += `<button class="dp ${on ? 'on' : ''}" data-d="${d}" ${m ? '' : 'disabled'} style="${bg}" title="${WD[wdOf(d)]} ${shortDay(d)}${m ? ' · ' + dur(m) : ' · not played'}">${+d.slice(8)}</button>`;
+      }
+      h += '</div></div>';
+    }
+    h += `</div><div class="row"><span class="muted">${sel.size ? `${sel.size} day${sel.size === 1 ? '' : 's'} picked · ${dur(tot)} played` : 'No days picked yet'}</span><span class="spacer"></span><button class="linkish" data-q="cancel">Cancel</button><button class="primary" data-q="ok" ${sel.size ? '' : 'disabled'}>Show These Days</button></div>`;
+    dayPicker.innerHTML = h;
+  };
+  dayPicker.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.d) {
+      const d = b.dataset.d;
+      if (ev.shiftKey && anchor) { const [a, z] = [anchor, d].sort(); const add = !sel.has(d); for (const x of played) if (x >= a && x <= z) add ? sel.add(x) : sel.delete(x); }
+      else sel.has(d) ? sel.delete(d) : sel.add(d);
+      anchor = d; draw(); return;
+    }
+    const q = b.dataset.q;
+    if (q === 'all') sel = new Set(played);
+    else if (q === 'wkend') sel = new Set(played.filter(d => wdOf(d) >= 5));
+    else if (q === 'wkday') sel = new Set(played.filter(d => wdOf(d) < 5));
+    else if (q === 'last7') sel = new Set(played.slice(-7));
+    else if (q === 'none') sel = new Set();
+    else if (q === 'cancel') { closeDayPicker(); render(); return; }
+    else if (q === 'ok') { closeDayPicker(); setDays([...sel]); return; }
+    draw();
+  };
+  draw(); dayPicker.hidden = false;
+  setTimeout(() => document.addEventListener('click', outsidePicker), 0);
+}
+function outsidePicker(ev) { if (ev.target.isConnected && !dayPicker.contains(ev.target) && ev.target !== rangeSel && ev.target !== daysEdit) { closeDayPicker(); render(); } }
+function closeDayPicker() { dayPicker.hidden = true; document.removeEventListener('click', outsidePicker); }
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && !dayPicker.hidden) { closeDayPicker(); render(); } });
+// click a day on the Play Calendar to show just that day; Ctrl/Shift-click adds or removes days
+main.addEventListener('click', ev => {
+  const cell = ev.target.closest('.cal .d[data-day]'); if (!cell) return;
+  const d = cell.dataset.day;
+  if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { const cur = new Set(state.days || []); cur.has(d) ? cur.delete(d) : cur.add(d); setDays([...cur]); }
+  else setDays([d]);
+});
 const embersOn = document.getElementById('embers-on'), motionIn = document.getElementById('motion-on');
 embersOn.checked = TOOLS.embers !== false; motionIn.checked = TOOLS.motion !== false;
 embersOn.addEventListener('change', () => { TOOLS.embers = embersOn.checked; saveTools(); setEmbers(); });
