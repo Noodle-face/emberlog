@@ -718,7 +718,23 @@ const VB = () => TOOLS.valueAt === 'player' ? 'player prices' : 'vendor prices';
 const SCROLL = /^(scroll|spell|tome|song)\b/i;
 const CONSUMABLE = /\b(ration|water|flask|bread|meat|ale|bandage|potion|arrow|bolt|tea|juice|wine|milk|cheese|fish|food|stew|pie|jerky|drink|soup|biscuit|apple|berr|mead|elixir|tonic|draught)/i;
 const spendCat = it => SCROLL.test(it) ? 'Spells' : CONSUMABLE.test(it) ? 'Consumables' : 'Gear & Other';
-const SPENDCOL = { Spells: 'var(--s7)', Consumables: 'var(--s3)', 'Gear & Other': 'var(--s8)' };
+const SPENDCOL = { Spells: 'var(--s7)', Consumables: 'var(--s3)', 'Gear & Other': 'var(--s8)', 'Gifts & Tips': 'var(--s5)' };
+// every coin you paid out: vendor purchases plus coin paid to players, split per item
+function spendingOf(mine) {
+  const out = mine.filter(e => e.act === 'act_28').map(e => ({ day: e.day, ts: e.ts, zone: e.zone, item: e.item, qty: e.qty, cu: e.cu, cat: spendCat(e.item), src: 'Vendor' }));
+  for (const T of tradesOf(mine)) if (T.gaveCu > 0) {
+    const base = { day: T.day, ts: T.ts, zone: T.zone, src: 'Player', who: T.who };
+    if (!T.got.length) { out.push({ ...base, item: null, qty: 0, cu: T.gaveCu, cat: 'Gifts & Tips' }); continue; }
+    let units = T.kind === 'Bought' && T.units.length ? T.units : null;
+    if (!units) {   // split by vendor value, or evenly by count when an item has none
+      const vv = T.got.map(([it, q]) => q * vendorPriceOf(it)), tot = vv.reduce((a, b) => a + b, 0), useV = tot > 0 && vv.every(v => v > 0);
+      const qs = T.got.reduce((a, [, q]) => a + q, 0);
+      units = T.got.map(([it, q], i) => ({ item: it, q, share: T.gaveCu * (useV ? vv[i] / tot : q / qs) }));
+    }
+    for (const u of units) out.push({ ...base, item: u.item, qty: u.q, cu: u.share, cat: spendCat(u.item) });
+  }
+  return out;
+}
 
 // ---------- state ----------
 const store = (() => { try { return JSON.parse(localStorage.getItem('ledger-dash') || '{}'); } catch { return {}; } })();
@@ -763,9 +779,10 @@ function agg(m, ms) {
     case 'act_20': o.tradeIn += e.cu; break;
     case 'act_16': o.tradeOut += e.cu; break;
   }
+  o.vendorSpent = o.spent; o.spent += o.tradeOut;      // spending includes coin paid to players
   o.value = o.coin + o.lootValue + o.harvestValue;   // estimated earning power
   o.realized = o.coin + o.sales;                      // coin actually received
-  o.net = o.coin + o.sales - o.spent;
+  o.net = o.coin + o.sales + o.tradeIn - o.spent;
   return o;
 }
 
@@ -1607,16 +1624,18 @@ function viewEconomy(A) {
   const sold = mine.filter(e => e.act === 'act_24'), bought = mine.filter(e => e.act === 'act_28');
   const harv = mine.filter(e => e.act === 'act_27'), trades = mine.filter(e => e.act === 'act_16' || e.act === 'act_20');
   const days = dayRange(A.from, A.to);
-  const kc = perDayOf(days, kills, e => e.cu), sc = perDayOf(days, sold, e => e.cu), bc = perDayOf(days, bought, e => e.cu);
-  let cum = 0; const wealth = days.map((_, i) => (cum += kc[i] + sc[i] - bc[i]));
+  const spend = spendingOf(mine), pSpend = spend.filter(x => x.src === 'Player');
+  const kc = perDayOf(days, kills, e => e.cu), sc = perDayOf(days, sold, e => e.cu), bc = perDayOf(days, spend, e => e.cu);
+  const tc = perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu);
+  let cum = 0; const wealth = days.map((_, i) => (cum += kc[i] + sc[i] + tc[i] - bc[i]));
   const lv = perDayOf(days, loot, e => e.qty * priceOf(e.item)), hv = perDayOf(days, harv, e => (e.qty || 1) * priceOf(e.item));
   const consum = bought.filter(e => spendCat(e.item) === 'Consumables');
   let h = kpis(
     kpi('Coin from Kills', coin(tot.coin), `${coin(perHr(tot.coin, A.activeMs))} per active hour`, 'var(--coin)', kc),
     kpi('Loot Value', coin(tot.lootValue + tot.harvestValue), 'what your loot & harvests sell for', 'var(--loot)', lv.map((v, i) => v + hv[i])),
     kpi('Vendor Sales', coin(tot.sales), `${num(sum(sold, e => e.qty))} items sold`, 'var(--vendor)', sc),
-    kpi('Vendor Purchases', coin(tot.spent), `${num(sum(bought, e => e.qty))} items bought`, 'var(--spend)', bc),
-    kpi('Net Coin', coin(tot.net), 'kills + sales − purchases (running total ↓)', 'var(--s6)', wealth),
+    kpi('Spending', coin(tot.spent), `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players`, 'var(--spend)', bc),
+    kpi('Net Coin', coin(tot.net), 'kills + sales + trades − spending (running total ↓)', 'var(--s6)', wealth),
     kpi('Player Trades', coin(tot.tradeIn), `received · ${coin(tot.tradeOut)} paid · ${num(tradesOf(mine).length)} trades (see Trades tab)`, 'var(--s6)', perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu)),
   ) + '<div class="grid">';
   const vs = [
@@ -1632,12 +1651,12 @@ function viewEconomy(A) {
     { label: 'Vendor Sales', color: 'var(--vendor)', values: sc },
   ];
   h += card('Coin Received per Day', 'Coin that actually hit your purse', legend(series) +
-    chart('c-coin', el => columnChart(el, days, series, coinShort, { tipFmt: coin, extra: i => tipRow('Spent at Vendors', coin(bc[i]), 'var(--spend)') })) +
-    dataTable(['Day', ...series.map(s => s.label), 'Spent at vendors'], days.map((d, i) => [d, coin(kc[i]), coin(sc[i]), coin(bc[i])])), 'wide', 'var(--vendor)');
-  const cats = ['Spells', 'Consumables', 'Gear & Other'];
-  const ss = cats.map(c => ({ label: c, color: SPENDCOL[c], values: perDayOf(days, bought.filter(e => spendCat(e.item) === c), e => e.cu) }));
-  h += card('Spending per Day', 'Vendor purchases by category', legend(ss) + chart('c-spend', el => columnChart(el, days, ss, coinShort, { tipFmt: coin })), '', 'var(--spend)');
-  h += card('Spending by Category', `Consumables: ${dec(perHr(sum(consum, e => e.qty), A.activeMs))} bought per active hour`, donut(countBy(bought, e => spendCat(e.item), e => e.cu).map(([c, v]) => [c, v, SPENDCOL[c]]), coin, coin(tot.spent), 'spent'), '', 'var(--spend)');
+    chart('c-coin', el => columnChart(el, days, series, coinShort, { tipFmt: coin, extra: i => tipRow('Spent', coin(bc[i]), 'var(--spend)') })) +
+    dataTable(['Day', ...series.map(s => s.label), 'Spent'], days.map((d, i) => [d, coin(kc[i]), coin(sc[i]), coin(bc[i])])), 'wide', 'var(--vendor)');
+  const cats = ['Spells', 'Consumables', 'Gear & Other', 'Gifts & Tips'].filter(c => c !== 'Gifts & Tips' || spend.some(x => x.cat === c));
+  const ss = cats.map(c => ({ label: c, color: SPENDCOL[c], values: perDayOf(days, spend.filter(x => x.cat === c), x => x.cu) }));
+  h += card('Spending per Day', 'Vendor purchases and coin paid to players, by category', legend(ss) + chart('c-spend', el => columnChart(el, days, ss, coinShort, { tipFmt: coin })), '', 'var(--spend)');
+  h += card('Spending by Category', `${pSpend.length ? `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players · ` : ''}Consumables: ${dec(perHr(sum(consum, e => e.qty), A.activeMs))} bought per active hour`, donut(countBy(spend, x => x.cat, x => x.cu).map(([c, v]) => [c, v, SPENDCOL[c]]), coin, coin(tot.spent), 'spent'), '', 'var(--spend)');
   h += card('Where Your Coin Comes From', 'Coin that actually reached your purse', donut([['Kill Coin', tot.coin, 'var(--coin)'], ['Vendor Sales', tot.sales, 'var(--vendor)'], ['Trades In', tot.tradeIn, 'var(--s6)']], coin, coin(tot.coin + tot.sales + tot.tradeIn), 'received'), '', 'var(--coin)');
   h += card('Top Loot by Value', `Value of everything you looted, by item, at ${VB()}`, barList(countBy(loot, e => e.item, e => e.qty * priceOf(e.item)).map(([it, v]) => [it, v, `${num(loot.filter(l => l.item === it).reduce((a, l) => a + l.qty, 0))} looted @ ${coin(priceOf(it))}`]), coin, 'var(--loot)'), '', 'var(--loot)');
   h += card('Top Loot by Quantity', 'Items looted', barList(countBy(loot, e => e.item, e => e.qty).map(([it, n]) => [it, n, 'from ' + countBy(loot.filter(l => l.item === it), l => l.mob).slice(0, 3).map(x => x[0]).join(', ')]), num, 'var(--loot)'), '', 'var(--loot)');
@@ -1645,6 +1664,7 @@ function viewEconomy(A) {
   h += card('Vendor Sales', 'Coin received, by item · hover for where you sold it', barList(countBy(sold, e => e.item, e => e.cu).map(([it, cu]) => [it, cu, `${num(sold.filter(s => s.item === it).reduce((a, s) => a + s.qty, 0))} sold in ${whereSold(sold, it)}`]), coin, 'var(--vendor)'), '', 'var(--vendor)');
   h += card('Vendor Purchases', 'Coin spent, by item · hover for where you bought it', barList(countBy(bought, e => e.item, e => e.cu).map(([it, cu]) => [it, cu, `${spendCat(it)} · bought in ${whereSold(bought, it)}`]), coin, 'var(--spend)'), '', 'var(--spend)');
   const zoneLine = (list, z) => { const l = list.filter(x => x.zone === z); return `${num(l.reduce((a, x) => a + x.qty, 0))} items · top: ${countBy(l, x => x.item, x => x.cu).slice(0, 3).map(x => x[0]).join(', ')}`; };
+  if (pSpend.some(x => x.item)) h += card('Bought from Players', 'Coin paid to players, by item · bundles are split by vendor value', barList(countBy(pSpend.filter(x => x.item), x => x.item, x => x.cu).map(([it, cu]) => { const l = pSpend.filter(x => x.item === it); return [it, cu, `${l[0].cat} · ${num(l.reduce((a, x) => a + x.qty, 0))} from ${[...new Set(l.map(x => x.who))].slice(0, 3).join(', ')}`]; }), coin, 'var(--spend)'), '', 'var(--spend)');
   h += card('Vendor Sales by Zone', 'Where you sold your loot', barList(countBy(sold, e => e.zone, e => e.cu).map(([z, cu]) => [zoneName(z), cu, zoneLine(sold, z)]), coin, 'var(--vendor)'), '', 'var(--vendor)');
   h += card('Vendor Purchases by Zone', 'Where you spent your coin', barList(countBy(bought, e => e.zone, e => e.cu).map(([z, cu]) => [zoneName(z), cu, zoneLine(bought, z)]), coin, 'var(--spend)'), '', 'var(--spend)');
   h += card('Harvesting', 'Resources gathered', barList(countBy(harv, e => e.item, e => e.qty || 1).map(([it, n]) => [it, n, `${coin(priceOf(it))} each · ${coin(n * priceOf(it))} total`]), num, 'var(--harvest)'), '', 'var(--harvest)');
