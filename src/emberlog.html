@@ -664,6 +664,26 @@ function parseEvent(e, ci, soc) {
 }
 // Server folders are lowercase ids ("trem", "beta1"); show them as proper names ("Trem", "Beta 1").
 const serverName = v => String(v || '').replace(/([a-z])(\d)/gi, '$1 $2').replace(/\b\w/g, ch => ch.toUpperCase());
+// The trade window can carry an old stack count over to the next item in that slot, so the Ledger shows e.g.
+// "13× Mace of Malice" right after a trade of 13 Zombie Skins. A traded count resets to 1 when the item is gear
+// (which never stacks), or when it matches a different item's count from an earlier trade that day (full stacks of 20 excepted).
+const GEAR_RE = /\b(mace|staff|sword|blade|dagger|axe|hammer|mallet|maul|spear|bow|club|wand|scepter|tunic|robe|shirt|vest|jerkin|pants|leggings|trousers|boots|shoes|sandals|gloves|gauntlets|bracer|bracelet|wristguard|helm|helmet|cap|hat|hood|mask|circlet|crown|cloak|cape|mantle|sash|belt|girdle|ring|band|necklace|amulet|pendant|earring|backpack|satchel|bag|pouch|sack|shield|buckler|breastplate|pauldrons|sleeves|greaves)\b/i;
+function fixTradeQty(evs) {
+  const byDay = new Map();
+  for (const e of evs) {
+    if (e.soc || !e.items0) continue;
+    const prior = byDay.get(e.day) || []; byDay.set(e.day, prior);
+    let changed = false;
+    const fixed = e.items0.map(([n, q]) => {
+      const stale = q > 1 && ((!/^Summoned:/i.test(n) && GEAR_RE.test(n)) || (q < 20 && prior.some(([pn, pq]) => pq === q && pn !== n)));
+      if (stale) { changed = true; return [n, 1, q]; }
+      return [n, q];
+    });
+    prior.push(...e.items0);
+    e.items = fixed;
+    if (changed) { e.qty = fixed.reduce((a, x) => a + x[1], 0); e.item = fixed.map(x => `${x[0]} ×${x[1]}`).join(', '); }
+  }
+}
 function rebuildModel() {
   const byChar = new Map();
   for (const f of FILES.values()) { const k = f.server + '/' + f.char; if (!byChar.has(k)) byChar.set(k, []); byChar.get(k).push(f); }
@@ -680,11 +700,11 @@ function rebuildModel() {
       let pc = PARSED.get(f.key);
       if (!pc || pc.n !== f.n || pc.mtime !== f.mtime) {
         const evs = [];
-        for (const e of (f.doc && f.doc.c01) || []) { const x = parseEvent(e, ci, soc); if (x) { x.actor0 = x.actor; x.mob0 = x.mob; evs.push(x); } }
+        for (const e of (f.doc && f.doc.c01) || []) { const x = parseEvent(e, ci, soc); if (x) { x.actor0 = x.actor; x.mob0 = x.mob; x.items0 = x.items; evs.push(x); } }
         pc = { n: f.n, mtime: f.mtime, evs }; PARSED.set(f.key, pc);
       }
       seen.add(f.key);
-      for (const x of pc.evs) { x.c = ci; x.actor = x.actor0; x.mob = x.mob0; delete x.mobGuess; EV.push(x); }
+      for (const x of pc.evs) { x.c = ci; x.actor = x.actor0; x.mob = x.mob0; x.items = x.items0; delete x.mobGuess; EV.push(x); }
     }
   });
   for (const k of PARSED.keys()) if (!seen.has(k)) PARSED.delete(k);
@@ -706,6 +726,7 @@ function rebuildModel() {
     e.mob = `Unnamed Mob · ${ZONES[e.zone] || e.zone || 'Unknown Zone'}`;
   });
   CHAR_EV = CHARS.map((_, i) => EV.filter(e => e.c === i));
+  CHAR_EV.forEach(fixTradeQty);
   evCount = CHAR_EV.map(l => l.length);
   PRICE = buildPrice(); PP = null; 
   memo.clear();
@@ -3056,6 +3077,7 @@ function viewGuide() {
       <li><b>Data → Import Backup</b> brings it back, for example on a new computer or another browser.</li>
       <li><b>Data → Clear All Data</b> removes everything Emberlog has stored.</li></ul>`)}
   ${sec('numbers', 'About the Numbers', 'var(--level)', `<ul>
+      <li><b>Trade counts:</b> the game's trade window sometimes carries an old stack count over to the next item, so the Ledger can say you got 13 of a mace right after trading 13 skins. Emberlog counts gear as 1, and also any count that matches a different item traded earlier that day.</li>
       <li><b>Active time</b> counts the time between Ledger events, skipping pauses longer than your idle setting.</li>
       <li><b>Level time</b> counts only <b>hunting</b> by default: the stretch from one kill, loot or harvest (yours or your group's) to the next in the same zone, with no pause longer than your idle setting. Selling, buying, trading or dying breaks the stretch, so town trips, travel between zones and corpse runs are left out; resting at camp between pulls counts. Switch to all active play with <b>Level time</b> in the ⚙ menu.</li>
       <li><b>Item values</b> come from vendor prices you've seen. Turn on <b>⚙ → Value Loot At: Player Prices</b> to use what players paid instead, for any item you've traded. Items with no price yet are left out of value totals.</li>
