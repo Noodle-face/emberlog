@@ -404,6 +404,17 @@ main > .grid.masonry > * { margin-bottom: 16px; }
   table { font-size: 12px; }
   th, td { padding: 5px 6px; }
 }
+/* story tab + death recap */
+.st-tl { display: flex; flex-direction: column; }
+.st-row { display: grid; grid-template-columns: 48px 26px 1fr; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--ring); }
+.st-row:last-child { border-bottom: 0; }
+.st-t { font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12px; text-align: right; }
+.st-ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); }
+.st-ic .ic { width: 15px; height: 15px; }
+.st-level b, .st-named b, .st-milestone b, .st-coin b { font-family: var(--display); }
+.st-death b, .st-down b { color: var(--death); }
+.dr-stats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 8px; }
+.dr-top { margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* journal tab */
 .jtl { display: flex; flex-direction: column; }
 .jday { font-family: var(--display); font-weight: 700; font-size: 13px; color: var(--ink-2); margin: 14px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--ring); }
@@ -496,6 +507,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <button data-tab="group">Group</button>
     <button data-tab="sessions">Sessions</button>
     <button data-tab="journal">Journal</button>
+    <button data-tab="story">Story</button>
     <button data-tab="versus">Compare</button>
     <button data-tab="records">Records</button>
     <button data-tab="compare">Characters</button>
@@ -819,6 +831,7 @@ const state = {
   drops: { mob: null, item: null },
   split: { t0: null }, noteKey: '',
   journal: { q: '', npc: '', only: false, desc: true },
+  story: { kind: '', desc: true },
   tag: '', repT0: null, week: null,
   vs: { a: 'last7', b: 'prev7', fa: 'all', fb: 'all', ca: ['', ''], cb: ['', ''] },
 };
@@ -1700,6 +1713,7 @@ function viewLeveling(A) {
     { label: 'Zone', get: d => zoneName(d.zone) },
     { label: 'Time to Regain', num: 1, get: d => d.regainMs == null ? 'not yet' : dur(d.regainMs), val: d => d.regainMs ?? 1e15 },
   ], A.downs.slice().reverse()), 'wide', 'var(--s8)');
+  h += deathRecap(A);
   h += forecastCard(A);
   return h + '</div>';
 }
@@ -2092,6 +2106,7 @@ function viewGroup(A) {
   const lootOthers = soc.filter(e => e.act === 'act_13' && !e.self);
   h += card('What the Group Looted', 'Items looted by other members', barList(countBy(lootOthers, e => e.item, e => e.qty).map(([it, n]) => [it, n, 'by ' + countBy(lootOthers.filter(l => l.item === it), l => l.actor).slice(0, 3).map(x => x[0]).join(', ')]), num, 'var(--loot)'), 'wide', 'var(--loot)');
   h += groupPaceCards(A);
+  h += '<div class="pair">' + levelGapCards(A, people) + '</div>';
   return h + '</div>';
 }
 
@@ -2339,6 +2354,191 @@ function viewJournal(A) {
   return h + '</div>';
 }
 
+// ---------- level lookups: your level, or a groupmate's, at any moment ----------
+function levelAtFn(events) {   // events sorted by time, each with .t and .lvl
+  const T = [], L = [];
+  for (const e of events) if (e.lvl) { T.push(e.t); L.push(e.lvl); }
+  return t => { if (!T.length) return 0; const i = lowerBound(T, t + 1) - 1; return L[Math.max(0, i)]; };
+}
+// Named mobs have a proper name ("Onis the Elder"); ordinary ones start with "a", "an" or "the".
+const isNamedMob = m => !!m && !/^(a|an|the|some)\s/i.test(m) && !m.startsWith('Unnamed Mob') && /^[A-Z]/.test(m);
+
+// ---------- Death Recap (Leveling tab) ----------
+function deathRecap(A) {
+  const kills = A.list.filter(e => e.act === 'act_14' && (!e.soc || !e.self)), kt = kills.map(e => e.t);
+  const at = membersAt(A);
+  const rows = A.deaths.map((d, n) => {
+    const before = [], after = [];
+    for (let j = lowerBound(kt, d.t - 15 * 60000); j < kills.length && kills[j].t <= d.t + 3 * 60000; j++) if (kills[j].zone === d.zone) (kills[j].t <= d.t ? before : after).push(kills[j]);
+    // the game doesn't log your killer: a groupmate finishing a mob right after you fell is the best clue, then what you'd just been killing
+    const fin = after.find(k => k.soc), last = before[before.length - 1];
+    const guess = fin || last || null;
+    const s = A.sessions.find(s => d.t >= s.t0 && d.t <= s.t1);
+    const prev = A.deaths[n - 1];
+    const mates = at(d.t);
+    const down = A.downs.find(x => x.t >= d.t - 60000 && x.t <= d.t + 15 * 60000);
+    const recent = countBy(before, k => cap(k.mob)).slice(0, 3).map(([m, c]) => c > 1 ? `${m} ×${c}` : m).join(', ');
+    return { d, guess: guess ? cap(guess.mob) : '', how: fin ? 'your group killed it just after' : last ? 'what you were killing before' : '', recent,
+      grouped: mates.length, mates, into: s ? A.activeBetween(s.t0, d.t) : 0, chain: prev && s && prev.t >= s.t0 ? d.t - prev.t : null, down };
+  });
+  if (!rows.length) return '';
+  const solo = rows.filter(r => !r.grouped).length, into = rows.map(r => r.into);
+  const top = countBy(rows.filter(r => r.guess && !r.guess.startsWith('Unnamed Mob')), r => r.guess).slice(0, 8);
+  const chains = rows.filter(r => r.chain != null && r.chain <= 30 * 60000).length;
+  const stats = `<div class="dr-stats">
+    <span><b>${num(solo)}</b> solo · <b>${num(rows.length - solo)}</b> grouped</span>
+    <span><b>${dur(median(into))}</b> into a session, typically</span>
+    <span><b>${num(chains)}</b> within 30 min of another death</span>
+    <span><b>${num(rows.filter(r => r.down).length)}</b> cost you a level</span></div>`;
+  return card('Death Recap', 'What was going on when you died. The game doesn\'t record your killer, so "Probably Fighting" is a best guess: a mob your group killed just after you fell, otherwise the last one you killed in that zone in the 15 minutes before.',
+    stats + (top.length ? `<div class="dr-top"><span class="muted">Most deaths around:</span> ${top.map(([m, c]) => `<span class="pill">${esc(m)} · ${c}</span>`).join(' ')}</div>` : '') +
+    table([
+      { label: 'When', get: r => fmtTs(r.d.ts), val: r => r.d.ts },
+      { label: 'Zone', get: r => zoneName(r.d.zone) },
+      { label: 'Level', num: 1, get: r => r.d.lvl ? (r.down ? `${r.down.from} → ${r.down.to}` : r.d.lvl) : '', val: r => r.d.lvl },
+      { label: 'Probably Fighting', html: 1, get: r => r.guess ? `${esc(r.guess)} <span class="muted" title="${esc(r.how)}">${r.how.startsWith('your') ? '(group finished it)' : ''}</span>` : '<span class="muted">unknown</span>', val: r => r.guess },
+      { label: 'Kills Just Before', wrap: 1, get: r => r.recent },
+      { label: 'Party', wrap: 1, get: r => r.grouped ? r.mates.join(', ') : 'Solo', val: r => r.grouped },
+      { label: 'Into Session', num: 1, get: r => dur(r.into), val: r => r.into },
+      { label: 'Since Last Death', num: 1, get: r => r.chain == null ? '' : dur(r.chain), val: r => r.chain ?? 1e15 },
+    ], rows.slice().reverse(), { tall: 1 }), 'wide', 'var(--death)');
+}
+
+// ---------- groupmates' levels (Group tab) ----------
+function levelGapCards(A, people) {
+  const mine = levelAtFn(A.mine), at = membersAt(A);
+  const theirEv = new Map();
+  for (const e of A.soc) if (!e.self && e.actor && e.lvl) { if (!theirEv.has(e.actor)) theirEv.set(e.actor, []); theirEv.get(e.actor).push(e); }
+  const theirs = new Map([...theirEv].map(([n, l]) => [n, levelAtFn(l)]));
+  const rows = [];
+  for (const [n, l] of theirEv) {
+    const g = l.map(e => e.lvl - mine(e.t)).filter(x => isFinite(x));
+    const my = l.map(e => mine(e.t)).filter(Boolean);
+    if (!g.length || !my.length) continue;
+    rows.push({ name: n, cls: clsName(people.get(n)?.cls), lo: Math.min(...l.map(e => e.lvl)), hi: Math.max(...l.map(e => e.lvl)), mlo: Math.min(...my), mhi: Math.max(...my), gap: g.reduce((a, b) => a + b, 0) / g.length, n: l.length });
+  }
+  rows.sort((a, b) => b.n - a.n);
+  const range = (a, b) => a === b ? String(a) : `${a}–${b}`;
+  const gapTxt = g => Math.abs(g) < 0.5 ? 'same level' : `${dec(Math.abs(g), 1)} ${g > 0 ? 'above' : 'below'} you`;
+  let h = card('Level Gap with Partners', 'Their level vs. yours whenever they show up in your group', rows.length ? table([
+    { label: 'Name', get: r => r.name },
+    { label: 'Class', get: r => r.cls },
+    { label: 'Their Level', num: 1, get: r => range(r.lo, r.hi), val: r => r.hi },
+    { label: 'Your Level', num: 1, get: r => range(r.mlo, r.mhi), val: r => r.mhi },
+    { label: 'Average Gap', num: 1, html: 1, get: r => `<span style="color:${r.gap >= 2 ? 'var(--s1)' : r.gap <= -2 ? 'var(--s2)' : 'inherit'}">${gapTxt(r.gap)}</span>`, val: r => r.gap },
+  ], rows) : '<div class="empty">No groupmate levels in this range</div>', '', 'var(--s7)');
+  const order = ['Solo', 'Highest partner 5+ levels above you', 'Highest partner 2–4 above you', 'Everyone within a level of you', 'Everyone 2+ levels below you'];
+  const key = t => {
+    const ms = at(t); if (!ms.length) return ['Solo'];
+    const me = mine(t); if (!me) return [];
+    const top = Math.max(...ms.map(n => theirs.get(n)?.(t) || 0)); if (!top) return [];
+    const g = top - me;
+    return [g >= 5 ? order[1] : g >= 2 ? order[2] : g >= -1 ? order[3] : order[4]];
+  };
+  h += card('Pace by Level Gap', 'Your value per active hour by how your partners\' levels compare to yours · hover for kills per hour', paceList(paceBy(A, key), 'var(--s7)', order), '', 'var(--s7)');
+  return h;
+}
+
+// ---------- Story tab: the character's life, and every creature it has met ----------
+function storyOf(c) {
+  const A = fullA(c), me = CHARS[c].name, out = [];
+  const add = (e, kind, title, sub = '') => out.push({ t: e.t, ts: e.ts, day: e.ts.slice(0, 10), kind, title, sub });
+  const first = A.mine[0];
+  if (first) add(first, 'start', `${me}'s records begin`, `Level ${first.lvl || '?'} in ${zoneName(first.zone)}`);
+  const seenZone = new Set();
+  for (const e of A.mine) if (e.zone && !seenZone.has(e.zone)) { seenZone.add(e.zone); if (e !== first) add(e, 'zone', `First time in ${zoneName(e.zone)}`, e.lvl ? `Level ${e.lvl}` : ''); }
+  for (const l of A.levels) add({ t: l.t0, ts: l.reachedTs }, 'level', `Reached level ${l.level}${HELL[l.level] ? ' 🔥' : ''}`, `${zoneName(l.zone)}${HELL[l.level] ? ` · hell level (${HELL[l.level]} XP)` : ''}`);
+  for (const d of A.downs) add(d, 'down', `Lost level ${d.from}`, `${zoneName(d.zone)}${d.regainMs != null ? ` · won back in ${dur(d.regainMs)}` : ''}`);
+  for (const e of A.deaths) add(e, 'death', 'Died', `${zoneName(e.zone)}${e.lvl ? ` · level ${e.lvl}` : ''}`);
+  const killN = [1, 100, 500, 1000, 2500, 5000, 10000, 25000];
+  A.kills.forEach((k, i) => { if (killN.includes(i + 1)) add(k, 'milestone', `${num(i + 1)}${i ? 'th' : 'st'} kill`, `${cap(k.mob)} in ${zoneName(k.zone)}`); });
+  const seenNamed = new Set();
+  for (const k of A.kills) if (isNamedMob(k.mob) && !seenNamed.has(k.mob)) { seenNamed.add(k.mob); add(k, 'named', `Slew ${k.mob}`, `${zoneName(k.zone)}${k.lvl ? ` · level ${k.lvl}` : ''}`); }
+  // coin earned (kills, sales, trades in) crossing round amounts
+  const coinN = [10000, 100000, 500000, 1000000, 5000000]; let earned = 0, ci = 0;
+  for (const e of A.mine) {
+    const v = e.act === 'act_14' || e.act === 'x_split' || e.act === 'act_24' || e.act === 'act_20' ? e.cu : 0;
+    if (!v) continue; earned += v;
+    while (ci < coinN.length && earned >= coinN[ci]) { add(e, 'coin', `Earned ${coin(coinN[ci])} in total`, 'kill coin, sales and trades since records began'); ci++; }
+  }
+  // best finds: the first time you looted each of your most valuable items
+  const firstLoot = new Map();
+  for (const e of A.mine) if ((e.act === 'act_13' || e.act === 'act_27') && e.item && !firstLoot.has(e.item)) firstLoot.set(e.item, e);
+  [...firstLoot.values()].filter(e => priceOf(e.item) > 0).sort((a, b) => priceOf(b.item) - priceOf(a.item)).slice(0, 12)
+    .forEach(e => add(e, 'drop', `Found ${e.item}`, `worth ${coin(priceOf(e.item))}${e.mob ? ` · from ${cap(e.mob)}` : ''}`));
+  // biggest trades
+  tradesOf(A.mine).map(T => ({ T, v: T.gaveCu + T.gotCu })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 5)
+    .forEach(({ T }) => add({ t: Date.parse(T.ts), ts: T.ts }, 'trade', `${T.gotCu >= T.gaveCu ? 'Sold to' : 'Bought from'} ${T.who}`, `${coin(Math.max(T.gotCu, T.gaveCu))}${(T.gotCu >= T.gaveCu ? T.gave : T.got).length ? ' · ' + mergeItems(T.gotCu >= T.gaveCu ? T.gave : T.got).slice(0, 3).map(([it, q]) => q > 1 ? `${it} ×${q}` : it).join(', ') : ''}`));
+  const firstParty = A.parties.find(p => p.activeMs >= MIN_RATE_MS);
+  if (firstParty) add({ t: firstParty.t0, ts: tsOf(firstParty.t0) }, 'group', 'First group', [...firstParty.members.keys()].join(', '));
+  // quests from the NPC journal
+  if (JFILES.size) for (const T of journalFor(c).talks) if (T.task || T.reward) {
+    const l = T.lines.find(x => x.task) || T.lines.find(x => x.reward);
+    add({ t: T.t0, ts: T.ts }, 'quest', `${T.task ? 'Task' : 'Reward'} from ${T.npc}`, `“${l.line.length > 120 ? l.line.slice(0, 117) + '…' : l.line}”`);
+  }
+  out.sort((a, b) => a.t - b.t);
+  return { A, items: out, zones: seenZone.size, named: seenNamed.size };
+}
+const STORY_KINDS = {
+  start: ['Start', 'pin', 'var(--s1)'], zone: ['Zones', 'pin', 'var(--s3)'], level: ['Levels', 'level', 'var(--level)'], down: ['Levels', 'level', 'var(--s8)'],
+  named: ['Named', 'sword', 'var(--s4)'], drop: ['Finds', 'gem', 'var(--loot)'], quest: ['Quests', 'scroll', 'var(--s2)'], death: ['Deaths', 'death', 'var(--death)'],
+  milestone: ['Milestones', 'trophy', 'var(--s1)'], coin: ['Milestones', 'coin', 'var(--coin)'], trade: ['Trades', 'coin', 'var(--s7)'], group: ['Milestones', 'group', 'var(--group)'],
+};
+let bestiaryView = [];
+function bestiary(c) {
+  const A = fullA(c), M = new Map();
+  const get = m => { if (!M.has(m)) M.set(m, { mob: m, named: isNamedMob(m), you: 0, group: 0, first: null, last: null, lvl: 0, zones: new Map(), coin: 0 }); return M.get(m); };
+  for (const e of A.list) if (e.act === 'act_14' && e.mob && (!e.soc || !e.self)) {
+    const b = get(e.mob);
+    if (e.soc) b.group++; else { b.you++; b.coin += e.cu; if (!b.first) { b.first = e; b.lvl = e.lvl; } b.last = e; }
+    if (!b.met) b.met = e;
+    b.zones.set(e.zone, (b.zones.get(e.zone) || 0) + 1);
+  }
+  const drops = new Map(A.mobs.map(m => [m.mob, m]));
+  return [...M.values()].map(b => {
+    const d = drops.get(b.mob), top = d && d.items[0];
+    return { ...b, seen: b.met, zoneList: [...b.zones].sort((a, z) => z[1] - a[1]).map(([z]) => zoneName(z)), top: top ? `${top.item} (${pct(top.rate, 0)})` : '', vpk: d ? d.valuePerKill : 0 };
+  }).sort((a, b) => (b.you + b.group) - (a.you + a.group));
+}
+function viewStory(A) {
+  const c = A.c, S = storyOf(c), St = state.story, me = CHARS[c].name;
+  const kinds = [...new Set(Object.values(STORY_KINDS).map(k => k[0]))].filter(k => S.items.some(i => STORY_KINDS[i.kind][0] === k));
+  let items = S.items.filter(i => !St.kind || STORY_KINDS[i.kind][0] === St.kind || i.kind === 'start');
+  if (St.desc) items = items.slice().reverse();
+  const FA = S.A, days = new Set(FA.mine.map(e => e.day)).size;
+  bestiaryView = bestiary(c);
+  let h = kpis(
+    kpi('Days Played', num(days), `since ${fmtTs(FA.mine[0]?.ts)}`, 'var(--group)'),
+    kpi('Zones Explored', num(S.zones), FA.zoneMs.size ? `most time in ${zoneName([...FA.zoneMs].sort((a, b) => b[1] - a[1])[0][0])}` : '', 'var(--s3)'),
+    kpi('Named Slain', num(S.named), 'distinct named mobs you killed', 'var(--s4)'),
+    kpi('Creatures Met', num(bestiaryView.length), 'killed by you or your group', 'var(--kill)'),
+    kpi('Deaths', num(FA.deaths.length), `${num(FA.downs.length)} level${FA.downs.length === 1 ? '' : 's'} lost`, 'var(--death)'),
+  ) + '<div class="grid">';
+  let tl = '', day = '';
+  for (const i of items) {
+    if (i.day !== day) { day = i.day; tl += `<div class="jday">${WD[(new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7]} ${shortDay(day)}</div>`; }
+    const [, ic, col] = STORY_KINDS[i.kind];
+    tl += `<div class="st-row st-${i.kind}"><span class="st-t">${i.ts.slice(11, 16)}</span><span class="st-ic" style="--c:${col}">${icon(ic, col)}</span><span><b>${esc(i.title)}</b>${i.sub ? `<span class="muted"> · ${jText(i.sub)}</span>` : ''}</span></div>`;
+  }
+  h += `<section class="card wide"><h2>${iconFor('var(--level)')}${esc(me)}'s Story</h2><p class="sub">The big moments from all of ${esc(me)}'s records${JFILES.size ? ' and NPC journal' : ''}. The date range doesn't apply here.</p>
+    <div class="filters"><div class="seg" id="st-kind"><button data-v="" aria-pressed="${!St.kind}">Everything</button>${kinds.filter(k => k !== 'Start').map(k => `<button data-v="${k}" aria-pressed="${St.kind === k}">${k}</button>`).join('')}</div>
+      <button id="st-sort">${St.desc ? 'Newest First' : 'Oldest First'}</button><span class="spacer"></span><span class="muted">${num(items.length)} moments</span></div>
+    <div class="st-tl">${tl || '<div class="empty">Nothing yet</div>'}</div></section>`;
+  h += card('Bestiary', 'Every creature you or your group have killed, across all your records · 👑 named · click headers to sort', filterBox('Find a creature…') + table([
+    { label: 'Creature', get: b => (b.named ? '👑 ' : '') + cap(b.mob), val: b => b.mob.toLowerCase() },
+    { label: 'You Killed', num: 1, get: b => num(b.you), val: b => b.you },
+    { label: 'Group Killed', num: 1, get: b => b.group ? num(b.group) : '', val: b => b.group },
+    { label: 'First Met', get: b => b.seen ? fmtTs(b.seen.ts) : '', val: b => b.seen?.ts || '' },
+    { label: 'Your Level Then', num: 1, get: b => b.lvl || '', val: b => b.lvl },
+    { label: 'Last Killed', get: b => b.last ? fmtTs(b.last.ts) : '', val: b => b.last?.ts || '' },
+    { label: 'Zones', wrap: 1, get: b => b.zoneList.slice(0, 2).join(', ') + (b.zoneList.length > 2 ? ` +${b.zoneList.length - 2}` : '') },
+    { label: 'Avg Coin', num: 1, get: b => b.you ? coin(b.coin / b.you) : '', val: b => b.you ? b.coin / b.you : -1 },
+    { label: 'Value/Kill', num: 1, get: b => b.vpk ? coin(b.vpk) : '', val: b => b.vpk },
+    { label: 'Top Drop', wrap: 1, get: b => b.top },
+  ], bestiaryView, { tall: 1 }), 'wide', 'var(--kill)');
+  return h + '</div>';
+}
+
 function viewRecords(A) {
   const ss = A.sessions, rated = ss.filter(s => s.activeMs >= 30 * 60000);
   const best = (arr, f) => arr.length ? arr.reduce((b, s) => ((f(s) ?? -Infinity) > (f(b) ?? -Infinity) ? s : b), arr[0]) : null;
@@ -2514,6 +2714,8 @@ function wire() {
   on('goal-level', 'change', e => goal('level', e.target.value));
   on('goal-have', 'change', e => goal('have', e.target.value));
   on('goal-want', 'change', e => goal('want', e.target.value));
+  document.querySelectorAll('#st-kind button').forEach(b => b.addEventListener('click', () => { state.story.kind = b.dataset.v; render(); }));
+  on('st-sort', 'click', () => { state.story.desc = !state.story.desc; render(); });
   const J = state.journal;
   on('jq', 'input', e => { J.q = e.target.value; clearTimeout(wire.t); wire.t = setTimeout(() => { render(); const n = document.getElementById('jq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); });
   on('j-only', 'click', () => { J.only = !J.only; render(); });
@@ -3327,14 +3529,15 @@ function viewGuide() {
   const tabs = [
     ['Overview', 'Your character at a glance: level, active time, kills, loot, where you play, and highlights from every other tab. Click <b>Open →</b> on a card to jump to its tab.'],
     ['This Session', 'Your current or most recent play session: kills, loot, coin and value as it happened, plus a shareable summary image.'],
-    ['Leveling', 'Your level journey, a Level Forecast for your next levels, time spent on each level, deaths per level and levels lost to deaths. Hell levels burn.'],
+    ['Leveling', 'Your level journey, a Level Forecast for your next levels, time spent on each level, deaths per level, levels lost to deaths, and a Death Recap of what you were fighting each time you died. Hell levels burn.'],
     ['Loot &amp; Coin', 'Coin from kills, loot value, vendor sales and purchases, spending by category, harvesting, and the vendor Price Book (with player prices alongside).'],
     ['Trades', 'Every trade with other players: what you gave and got, coin from players vs. what a vendor would pay, your trade partners, and a Player Price Book.'],
     ['Drop Rates', 'Every mob you have killed and what it dropped. Click a mob to see its drop table, or pick an item to compare where it drops. Drop Luck shows what you are overdue for.'],
     ['Farming', 'Which zones, mobs and camps are worth your time: value per hour, value per kill, kill pace and repeat kill times you can turn into spawn timers. Keep Field Notes here too.'],
     ['Items', 'Where your items came from and where they went: sold, dropped, destroyed, traded or probably still in your bags. Includes a Sell List.'],
-    ['Group', 'Who you group with, grouped vs. solo play, your pace by group size, partner and class, kills by party member and a Loot Split calculator.'],
+    ['Group', 'Who you group with, grouped vs. solo play, your pace by group size, partner and class, kills by party member, a Loot Split calculator, and how your partners\' levels compare to yours (and how that changes your pace).'],
     ['Sessions', 'Every play session with a Session Report for any session, a Play Calendar with streaks, where your time went (killing, resting, corpse runs, breaks), and your best times to play. Tag sessions here.'],
+    ['Story', 'Your character\'s life in one timeline: first visits to each zone, levels, named kills, best finds, big trades, quests, deaths and milestones. Below it, a Bestiary of every creature you or your group have killed.'],
     ['Journal', 'Everything NPCs have said to you, from the journal the game keeps beside the Ledger: a quest timeline with the zone and level you were at, tasks that may still be open, and everyone you\'ve met. Load the whole Monsters and Memories folder to include it.'],
     ['Compare', 'Put two stretches side by side: this week vs. last week, solo vs. grouped, one zone vs. another, or one tag vs. another.'],
     ['Records', 'A shareable Weekly Recap, personal bests, your latest session against your average and best, and level and coin goals.'],
@@ -3807,7 +4010,7 @@ function weeklyCard(A) {
     <p class="muted" style="margin:12px 0 0">${byDay.size} day${byDay.size === 1 ? '' : 's'} played${bestDay ? ` · best day ${WD[wdOfDay(bestDay[0])]} ${shortDay(bestDay[0])} (${dur(bestDay[1])})` : ''}${topZone ? ` · most time in ${esc(zoneName(topZone[0]))}` : ''}${loot.length ? ` · best loot ${loot.map(([it]) => esc(it)).join(', ')}` : ''}</p>`, 'wide', 'var(--s2)');
 }
 
-const VIEWS = { trades: viewTrades, versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, journal: viewJournal, records: viewRecords, compare: viewCompare, log: viewLog };
+const VIEWS = { trades: viewTrades, versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, journal: viewJournal, story: viewStory, records: viewRecords, compare: viewCompare, log: viewLog };
 if (!VIEWS[state.tab]) state.tab = 'overview';
 
 function render() {
@@ -3830,7 +4033,7 @@ function render() {
   const A = analyze();
   after.length = 0;
   try {
-    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus', 'trades', 'journal'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
+    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus', 'trades', 'journal', 'story'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
     after.forEach(f => f());
     afterRender();
   } catch (err) {
