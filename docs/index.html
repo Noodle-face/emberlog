@@ -46,8 +46,9 @@ button:disabled { opacity: .4; cursor: default; }
 .seg button[aria-pressed="true"] { background: var(--s1); color: #fff; }
 .spacer { flex: 1; }
 .muted { color: var(--ink-2); }
-nav.tabs { display: flex; gap: 2px; padding: 0 20px; max-width: 1480px; margin: 0 auto; overflow-x: auto; }
+nav.tabs { display: flex; gap: 2px; padding: 0 20px; max-width: 1480px; margin: 0 auto; flex-wrap: wrap; row-gap: 0; }
 nav.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 9px; background: none; color: var(--ink-2); white-space: nowrap; }
+.tab-tools { display: flex; margin-left: auto; align-self: center; gap: 2px; }
 nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--s1); font-weight: 600; }
 main { max-width: 1480px; margin: 0 auto; padding: 20px; }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); align-items: start; }
@@ -144,7 +145,7 @@ body.no-data #controls, body.no-data nav.tabs button[data-tab]:not([data-tab="gu
 details.menu { position: relative; align-self: center; margin-right: 8px; }
 details.menu summary { white-space: nowrap; list-style: none; cursor: pointer; padding: 3px 10px; border: 1px solid var(--ring); border-radius: 6px; font-size: 14px; }
 details.menu summary::-webkit-details-marker { display: none; }
-details.menu .menu-body { position: fixed; right: max(16px, calc((100vw - 1480px) / 2 + 16px)); top: 96px; z-index: 20; min-width: 240px; background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.35); display: grid; }
+details.menu .menu-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 240px; background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.35); display: grid; }
 details.menu .menu-body button { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
 details.menu .menu-body button:hover { background: var(--wash); }
 details.menu .menu-body button.danger { color: var(--death); }
@@ -383,7 +384,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
 /* phones */
 .grid, .pair { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
 @media (max-width: 760px) {
-  header { position: static; }
+  header { position: relative; }
   .bar { padding: 8px 12px; gap: 8px 10px; }
   main { padding: 12px; }
   nav.tabs { padding: 0 6px; }
@@ -398,7 +399,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
   .bl { grid-template-columns: minmax(80px, 42%) 1fr auto; font-size: 12px; }
   .heat { gap: 2px; } .heat .c { height: 16px; }
   .donut { grid-template-columns: 1fr; justify-items: center; }
-  details.menu .menu-body { right: 8px; left: 8px; top: 110px; }
+  details.menu .menu-body { min-width: 0; width: min(300px, calc(100vw - 16px)); }
   .welcome { padding: 24px 16px; margin: 2vh auto; }
   .status-line { padding: 10px 12px; }
   table { font-size: 12px; }
@@ -494,27 +495,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <label class="muted" id="tag-wrap" hidden title="Show only sessions with this tag">Tag <select id="tagsel"></select></label>
     <span id="days-chip" hidden><button class="linkish" id="days-edit" title="Change which days are shown"></button><button class="linkish" id="days-clear" title="Go back to the range you had before">✕</button></span>
     </span>
-  </div>
-  <nav class="tabs" role="tablist">
-    <button data-tab="overview">Overview</button>
-    <button data-tab="now">This Session</button>
-    <button data-tab="leveling">Leveling</button>
-    <button data-tab="economy">Loot &amp; Coin</button>
-    <button data-tab="trades">Trades</button>
-    <button data-tab="drops">Drop Rates</button>
-    <button data-tab="farming">Farming</button>
-    <button data-tab="items">Items</button>
-    <button data-tab="group">Group</button>
-    <button data-tab="sessions">Sessions</button>
-    <button data-tab="journal">Journal</button>
-    <button data-tab="story">Story</button>
-    <button data-tab="versus">Compare</button>
-    <button data-tab="records">Records</button>
-    <button data-tab="compare">Characters</button>
-    <button data-tab="tools">Tools</button>
-    <button data-tab="log">Event Log</button>
-    <button data-tab="guide">Guide</button>
-    <span class="spacer"></span>
+    <span class="tab-tools">
     <button id="live-btn" title="Watch your Ledger folder and update as you play"><span class="ld"></span><span id="live-lbl">Go Live</span></button>
     <details class="menu" id="data-menu">
       <summary>Data ▾</summary>
@@ -544,6 +525,27 @@ main > .grid.masonry > * { margin-bottom: 16px; }
       </div>
     </details>
     <button id="theme" title="Theme" style="align-self:center;padding:3px 8px;border:1px solid var(--ring);border-radius:6px;color:var(--ink)">Theme: Dark</button>
+    </span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="overview">Overview</button>
+    <button data-tab="now">This Session</button>
+    <button data-tab="leveling">Leveling</button>
+    <button data-tab="economy">Loot &amp; Coin</button>
+    <button data-tab="trades">Trades</button>
+    <button data-tab="drops">Drop Rates</button>
+    <button data-tab="farming">Farming</button>
+    <button data-tab="items">Items</button>
+    <button data-tab="group">Group</button>
+    <button data-tab="sessions">Sessions</button>
+    <button data-tab="journal">Journal</button>
+    <button data-tab="story">Story</button>
+    <button data-tab="versus">Compare</button>
+    <button data-tab="records">Records</button>
+    <button data-tab="compare">Characters</button>
+    <button data-tab="tools">Tools</button>
+    <button data-tab="log">Event Log</button>
+    <button data-tab="guide">Guide</button>
   </nav>
 </header>
 <main id="main"></main>
