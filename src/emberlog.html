@@ -523,6 +523,7 @@ const ACT = {
   act_31: { label: 'Party Created', cat: 'party' }, act_32: { label: 'Party Join', cat: 'party' },
   act_33: { label: 'Party Disband', cat: 'party' }, act_34: { label: 'Party Leave', cat: 'party' },
   act_35: { label: 'Party Leader Change', cat: 'party' }, act_36: { label: 'Party Invite', cat: 'party' },
+  x_split: { label: 'Split Coin', cat: 'kill' },   // made by Emberlog: your share of a groupmate's split kill coin
 };
 // Internal zone id -> display name. Community-sourced; overridable via zones.json in the local build.
 const ZONES = Object.assign({
@@ -638,13 +639,14 @@ function parseEvent(e, ci, soc) {
   const act = e.f01 || '';
   let p = {}; try { p = e.f03 ? JSON.parse(e.f03) : {}; } catch { p = {}; }
   if (!p || typeof p !== 'object') p = {};
-  let item = '', mob = '', note = '', qty = 0, cu = 0, items = null;
+  let item = '', mob = '', note = '', qty = 0, cu = 0, items = null, share = 0;
   if ('d04' in p) {                       // item-style payload
     item = p.d04 || ''; qty = +p.d01 || 0; mob = b64(p.d02 || '');
     const d03 = b64(p.d03 || ''), m = PRICE_RE.exec(d03);
     if (m) cu = copperOf(m[1], m[2], m[3], m[4]); else note = d03;
   } else if ('d11' in p) {                // kill / coin payload; d12 is the real coin breakdown (d11 wrongly assumes 10c = 1s)
     cu = coinsCsv(p.d12 || '') || (+p.d11 || 0); mob = b64(p.d13 || ''); note = b64(p.d14 || '');
+    if (note === 'party_split') share = coinsCsv(p.d15 || '');   // d15: each member's share of the looter's coin
   } else if ('d21' in p) {                // level change
     qty = +p.d21 || 0; note = `${p.d22} → ${p.d21}`;
   } else if ('partner' in p) {            // trade
@@ -660,7 +662,7 @@ function parseEvent(e, ci, soc) {
   const ts = String(e.f04 || '').slice(0, 19), t = Date.parse(ts);
   if (isNaN(t)) return null;
   return { c: ci, soc, ts, day: ts.slice(0, 10), t, act, zone: prefixed(e.f05, 'zone_'), lvl: +e.f06 || 0, actor: e.f07 || '', cls: e.f10 || '',
-    item, qty, mob, cu, note, self: e.f07 === e.f09 ? 1 : 0, items };
+    item, qty, mob, cu, note, self: e.f07 === e.f09 ? 1 : 0, items, share };
 }
 // Server folders are lowercase ids ("trem", "beta1"); show them as proper names ("Trem", "Beta 1").
 const serverName = v => String(v || '').replace(/([a-z])(\d)/gi, '$1 $2').replace(/\b\w/g, ch => ch.toUpperCase());
@@ -725,6 +727,15 @@ function rebuildModel() {
     }
     e.mob = `Unnamed Mob · ${ZONES[e.zone] || e.zone || 'Unknown Zone'}`;
   });
+  // A groupmate's kill with coin split on (Social file, d14 party_split) is the only record of your share:
+  // your own Character file never logs it. Add it to your events as Split Coin.
+  const splits = [];
+  for (const e of EV) if (e.soc && !e.self && e.act === 'act_14' && e.share > 0) {
+    const me = CHARS[e.c].name;
+    splits.push({ c: e.c, soc: 0, ts: e.ts, day: e.day, t: e.t, act: 'x_split', zone: e.zone, lvl: 0, actor: me, actor0: me, cls: '',
+      item: '', qty: 0, mob: e.mob, mob0: e.mob, cu: e.share, note: `Share of ${e.actor}'s kill`, self: 1, items: null, items0: null, share: 0, from: e.actor });
+  }
+  if (splits.length) { EV.push(...splits); EV.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)); }
   CHAR_EV = CHARS.map((_, i) => EV.filter(e => e.c === i));
   CHAR_EV.forEach(fixTradeQty);
   evCount = CHAR_EV.map(l => l.length);
@@ -788,9 +799,10 @@ function applyPreset(p) {
 
 // ---------- core analytics ----------
 function agg(m, ms) {
-  const o = { ms, kills: 0, coin: 0, loot: 0, lootValue: 0, harvest: 0, harvestValue: 0, sales: 0, spent: 0, deaths: 0, tradeIn: 0, tradeOut: 0 };
+  const o = { ms, kills: 0, coin: 0, splitCoin: 0, loot: 0, lootValue: 0, harvest: 0, harvestValue: 0, sales: 0, spent: 0, deaths: 0, tradeIn: 0, tradeOut: 0 };
   for (const e of m) switch (e.act) {
     case 'act_14': o.kills++; o.coin += e.cu; break;
+    case 'x_split': o.coin += e.cu; o.splitCoin += e.cu; break;
     case 'act_13': o.loot += e.qty; o.lootValue += e.qty * priceOf(e.item); break;
     case 'act_27': o.harvest += e.qty || 1; o.harvestValue += (e.qty || 1) * priceOf(e.item); break;
     case 'act_24': o.sales += e.cu; break;
@@ -1519,7 +1531,7 @@ function viewOverview(A) {
   let h = banner(A) + kpis(
     kpi('Level', lvLabel(A.startLevel, A.endLevel), `${A.deaths.length} deaths · ${A.downs.length} levels lost`, 'var(--level)', lvDay),
     kpi('Active Time', dur(A.activeMs), `${A.sessions.length} sessions · ${activeDays} days · ${dur(A.sessions.reduce((a, s) => a + s.wallMs, 0))} logged in`, 'var(--group)', activeByDay(A, days)),
-    kpi('Est. Value/hr', coin(perHr(tot.value, A.activeMs)), `kill coin + loot value · ${coin(perHr(tot.realized, A.activeMs))}/hr received`, 'var(--coin)', perDayOf(days, mine, e => e.act === 'act_14' ? e.cu : (e.act === 'act_13' || e.act === 'act_27') ? (e.qty || 1) * priceOf(e.item) : 0)),
+    kpi('Est. Value/hr', coin(perHr(tot.value, A.activeMs)), `kill coin + loot value · ${coin(perHr(tot.realized, A.activeMs))}/hr received`, 'var(--coin)', perDayOf(days, mine, evValue)),
     kpi('Kills', num(tot.kills), `${dec(perHr(tot.kills, A.activeMs))} per active hour`, 'var(--kill)', perDayOf(days, kills)),
     kpi('Items Looted', num(tot.loot), `worth ${coin(tot.lootValue)} at ${VB()}`, 'var(--loot)', perDayOf(days, loot, e => e.qty)),
     kpi('Harvests', num(tot.harvest), `worth ${coin(tot.harvestValue)} at ${VB()}`, 'var(--harvest)', perDayOf(days, harv)),
@@ -1662,13 +1674,13 @@ function viewEconomy(A) {
   const harv = mine.filter(e => e.act === 'act_27'), trades = mine.filter(e => e.act === 'act_16' || e.act === 'act_20');
   const days = dayRange(A.from, A.to);
   const spend = spendingOf(mine), pSpend = spend.filter(x => x.src === 'Player');
-  const kc = perDayOf(days, kills, e => e.cu), sc = perDayOf(days, sold, e => e.cu), bc = perDayOf(days, spend, e => e.cu);
+  const kc = perDayOf(days, mine.filter(e => e.act === 'act_14' || e.act === 'x_split'), e => e.cu), sc = perDayOf(days, sold, e => e.cu), bc = perDayOf(days, spend, e => e.cu);
   const tc = perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu);
   let cum = 0; const wealth = days.map((_, i) => (cum += kc[i] + sc[i] + tc[i] - bc[i]));
   const lv = perDayOf(days, loot, e => e.qty * priceOf(e.item)), hv = perDayOf(days, harv, e => (e.qty || 1) * priceOf(e.item));
   const consum = bought.filter(e => spendCat(e.item) === 'Consumables');
   let h = kpis(
-    kpi('Coin from Kills', coin(tot.coin), `${coin(perHr(tot.coin, A.activeMs))} per active hour`, 'var(--coin)', kc),
+    kpi('Coin from Kills', coin(tot.coin), `${coin(perHr(tot.coin, A.activeMs))} per active hour${tot.splitCoin ? ` · ${coin(tot.splitCoin)} split from groupmates` : ''}`, 'var(--coin)', kc),
     kpi('Loot Value', coin(tot.lootValue + tot.harvestValue), 'what your loot & harvests sell for', 'var(--loot)', lv.map((v, i) => v + hv[i])),
     kpi('Vendor Sales', coin(tot.sales), `${num(sum(sold, e => e.qty))} items sold`, 'var(--vendor)', sc),
     kpi('Spending', coin(tot.spent), `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players`, 'var(--spend)', bc),
@@ -1694,7 +1706,7 @@ function viewEconomy(A) {
   const ss = cats.map(c => ({ label: c, color: SPENDCOL[c], values: perDayOf(days, spend.filter(x => x.cat === c), x => x.cu) }));
   h += card('Spending per Day', 'Vendor purchases and coin paid to players, by category', legend(ss) + chart('c-spend', el => columnChart(el, days, ss, coinShort, { tipFmt: coin })), '', 'var(--spend)');
   h += card('Spending by Category', `${pSpend.length ? `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players · ` : ''}Consumables: ${dec(perHr(sum(consum, e => e.qty), A.activeMs))} bought per active hour`, donut(countBy(spend, x => x.cat, x => x.cu).map(([c, v]) => [c, v, SPENDCOL[c]]), coin, coin(tot.spent), 'spent'), '', 'var(--spend)');
-  h += card('Where Your Coin Comes From', 'Coin that actually reached your purse', donut([['Kill Coin', tot.coin, 'var(--coin)'], ['Vendor Sales', tot.sales, 'var(--vendor)'], ['Trades In', tot.tradeIn, 'var(--s6)']], coin, coin(tot.coin + tot.sales + tot.tradeIn), 'received'), '', 'var(--coin)');
+  h += card('Where Your Coin Comes From', 'Coin that actually reached your purse', donut([['Kill Coin', tot.coin - tot.splitCoin, 'var(--coin)'], ...(tot.splitCoin ? [['Split from Groupmates', tot.splitCoin, 'var(--group)']] : []), ['Vendor Sales', tot.sales, 'var(--vendor)'], ['Trades In', tot.tradeIn, 'var(--s6)']], coin, coin(tot.coin + tot.sales + tot.tradeIn), 'received'), '', 'var(--coin)');
   h += card('Top Loot by Value', `Value of everything you looted, by item, at ${VB()}`, barList(countBy(loot, e => e.item, e => e.qty * priceOf(e.item)).map(([it, v]) => [it, v, `${num(loot.filter(l => l.item === it).reduce((a, l) => a + l.qty, 0))} looted @ ${coin(priceOf(it))}`]), coin, 'var(--loot)'), '', 'var(--loot)');
   h += card('Top Loot by Quantity', 'Items looted', barList(countBy(loot, e => e.item, e => e.qty).map(([it, n]) => [it, n, 'from ' + countBy(loot.filter(l => l.item === it), l => l.mob).slice(0, 3).map(x => x[0]).join(', ')]), num, 'var(--loot)'), '', 'var(--loot)');
   const whereSold = (list, it) => countBy(list.filter(x => x.item === it), x => x.zone, x => x.cu).map(([z]) => zoneName(z)).join(', ');
@@ -2798,6 +2810,7 @@ function splitParty(A, pt, mode = TOOLS.split) {
     m.loot = m.loot || 0; m.coin = m.coin || 0; m.n = m.n || 0;
     if (e.act === 'act_13' && e.item) { const v = e.qty * priceOf(e.item); m.loot += v; m.n += e.qty; items.push({ who: e.actor, item: e.item, qty: e.qty, v, ts: e.ts }); }
     if (e.act === 'act_14') m.coin += e.cu;
+    if (e.act === 'act_14' && e.share > 0 && !e.self) { m.coin -= e.share; const y = mem.get(me); y.coin = (y.coin || 0) + e.share; }
   }
   const rows = [...mem.values()].map(m => ({ ...m, loot: m.loot || 0, coin: m.coin || 0, n: m.n || 0, ms: A.activeBetween(m.t0, m.t1) || (m.t1 - m.t0) }));
   const pool = rows.reduce((a, r) => a + r.loot, 0), wsum = rows.reduce((a, r) => a + (mode === 'equal' ? 1 : r.ms), 0) || 1;
@@ -2851,6 +2864,7 @@ function viewNow() {
   const ongoing = Date.now() - S.t1 < SESSION_GAP_MS;
   const mine = S.ev.filter(e => !e.soc);
   const loot = mine.filter(e => e.act === 'act_13'), harv = mine.filter(e => e.act === 'act_27'), kills = mine.filter(e => e.act === 'act_14');
+  const splitCoin = mine.filter(e => e.act === 'x_split');
   const deaths = mine.filter(e => e.act === 'act_02');
   let h = `<section class="card status-line">${liveTag}
     <span class="big" style="font-family:var(--display)">${ongoing ? 'Playing Now' : 'Last Session'}</span>
@@ -2862,7 +2876,7 @@ function viewNow() {
   const nb = Math.min(n, 288), b0 = S.t0;
   const bucket = (arr, f) => { const v = new Array(nb).fill(0); for (const e of arr) { const i = Math.min(nb - 1, Math.floor((e.t - b0) / B)); v[i] += f(e); } return v; };
   const vser = [
-    { label: 'Kill Coin', color: 'var(--coin)', values: bucket(kills, e => e.cu) },
+    { label: 'Kill Coin', color: 'var(--coin)', values: bucket(kills.concat(splitCoin), e => e.cu) },
     { label: 'Loot Value', color: 'var(--loot)', values: bucket(loot, e => e.qty * priceOf(e.item)) },
     { label: 'Harvest Value', color: 'var(--harvest)', values: bucket(harv, e => (e.qty || 1) * priceOf(e.item)) },
   ];
@@ -2881,7 +2895,7 @@ function viewNow() {
   h += card('Value Every 5 Minutes', `Kill coin + loot & harvest value at ${VB()}`, legend(vser) + chart('c-now-v', el => columnChart(el, vser[0].values.map((_, i) => i), vser, coinShort, { label: blab, title: i => `${blab(i)}–${tsOf(b0 + (i + 1) * B).slice(11, 16)}`, tipFmt: coin, height: 200, labelGap: 60 })), 'wide', 'var(--coin)');
   h += card('Session Report', ongoing ? 'So far this session' : 'Your last session at a glance', sessionReport(c, S), 'wide', 'var(--s2)');
   // feed
-  const feedEv = S.ev.filter(e => !e.soc && ['act_13', 'act_27', 'act_14', 'act_24', 'act_28', 'act_02', 'act_01', 'act_12', 'act_20', 'act_16'].includes(e.act)).slice(-80).reverse();
+  const feedEv = S.ev.filter(e => !e.soc && ['act_13', 'act_27', 'act_14', 'act_24', 'act_28', 'act_02', 'act_01', 'act_12', 'act_20', 'act_16', 'x_split'].includes(e.act)).slice(-80).reverse();
   const feedRow = e => {
     const cat = (ACT[e.act] || {}).cat, col = e.act === 'act_02' ? 'var(--death)' : CATCOLOR[cat] || 'var(--axis)';
     const wish = (e.act === 'act_13' || e.act === 'act_27') && wishHit(e.item);
@@ -2890,6 +2904,7 @@ function viewNow() {
       case 'act_13': what = `${e.qty > 1 ? e.qty + '× ' : ''}${esc(e.item)} <span class="muted">from ${esc(cap(e.mob))}</span>`; val = priceOf(e.item) ? coin(e.qty * priceOf(e.item)) : ''; break;
       case 'act_27': what = `Harvested ${e.qty > 1 ? e.qty + '× ' : ''}${esc(e.item)}`; val = priceOf(e.item) ? coin((e.qty || 1) * priceOf(e.item)) : ''; break;
       case 'act_14': what = `Killed ${esc(cap(e.mob))}`; val = e.cu ? coin(e.cu) : ''; break;
+      case 'x_split': what = `Split coin <span class="muted">from ${esc(e.from)}'s ${esc(cap(e.mob))}</span>`; val = coin(e.cu); break;
       case 'act_24': what = `Sold ${e.qty > 1 ? e.qty + '× ' : ''}${esc(e.item)}`; val = '+' + coin(e.cu); break;
       case 'act_28': what = `Bought ${e.qty > 1 ? e.qty + '× ' : ''}${esc(e.item)}`; val = '−' + coin(e.cu); break;
       case 'act_02': what = `<b>Died</b> in ${esc(zoneName(e.zone))}`; break;
@@ -3082,6 +3097,7 @@ function viewGuide() {
       <li><b>Level time</b> counts only <b>hunting</b> by default: the stretch from one kill, loot or harvest (yours or your group's) to the next in the same zone, with no pause longer than your idle setting. Selling, buying, trading or dying breaks the stretch, so town trips, travel between zones and corpse runs are left out; resting at camp between pulls counts. Switch to all active play with <b>Level time</b> in the ⚙ menu.</li>
       <li><b>Item values</b> come from vendor prices you've seen. Turn on <b>⚙ → Value Loot At: Player Prices</b> to use what players paid instead, for any item you've traded. Items with no price yet are left out of value totals.</li>
       <li><b>Est. Value/hr</b> adds kill coin and the value of what you looted and harvested, per active hour.</li>
+      <li><b>Split coin</b>: when a groupmate loots a corpse with coin split on, the game logs your share only in your Social file, never in your own. Emberlog adds it to your kill coin as <b>Split Coin</b> (it isn't counted as a kill), and the loot split moves it from the looter to you.</li>
       <li>The <b>To Level</b> card on the Leveling tab and the <b>Level Forecast</b> estimate your progress from how long your recent levels took. Both scale for hell levels and subtract experience lost to deaths (about 11% of a level each by default, measured from deaths that cost a level; set it, and how much your usual rez gives back, in the ⚙ menu). The forecast uses your usual play schedule for dates.</li>
       <li><b>Drop Luck</b> uses the drop rates you've seen. "Still Waiting" is the share of hunters who would go that many kills without the drop.</li></ul>`)}
   ${sec('privacy', 'Privacy', 'var(--s6)', `<p>🔒 Your files are read by your browser and never uploaded anywhere. Emberlog has no server, accounts or tracking. Your data stays in this browser until you clear it.</p>
@@ -3095,7 +3111,7 @@ document.addEventListener('click', ev => {
   const a = ev.target.closest('.guide .toc a'); if (a) { ev.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 });
 // ---------- play analysis: compare, session report, downtime, camps, forecast, luck, pace, tags, weekly recap ----------
-const evValue = e => e.act === 'act_14' ? (e.cu || 0) : (e.act === 'act_13' || e.act === 'act_27') ? (e.qty || 1) * priceOf(e.item) : 0;
+const evValue = e => e.act === 'act_14' || e.act === 'x_split' ? (e.cu || 0) : (e.act === 'act_13' || e.act === 'act_27') ? (e.qty || 1) * priceOf(e.item) : 0;
 const fullA = (c = state.char) => { const [lo, hi] = charBounds(c); return analyze(c, lo, hi, null, ''); };
 const hm = t => tsOf(t).slice(11, 16);
 const wdOfDay = d => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7;
