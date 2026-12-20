@@ -835,7 +835,7 @@ function applyPreset(p) {
 
 // ---------- core analytics ----------
 function agg(m, ms) {
-  const o = { ms, kills: 0, coin: 0, splitCoin: 0, loot: 0, lootValue: 0, harvest: 0, harvestValue: 0, sales: 0, spent: 0, deaths: 0, tradeIn: 0, tradeOut: 0 };
+  const o = { ms, kills: 0, coin: 0, splitCoin: 0, coinLost: 0, loot: 0, lootValue: 0, harvest: 0, harvestValue: 0, sales: 0, spent: 0, deaths: 0, tradeIn: 0, tradeOut: 0 };
   for (const e of m) switch (e.act) {
     case 'act_14': o.kills++; o.coin += e.cu; break;
     case 'x_split': o.coin += e.cu; o.splitCoin += e.cu; break;
@@ -846,11 +846,12 @@ function agg(m, ms) {
     case 'act_02': o.deaths++; break;
     case 'act_20': o.tradeIn += e.cu; break;
     case 'act_16': o.tradeOut += e.cu; break;
+    case 'act_18': case 'act_19': o.coinLost += e.cu; break;   // coin dropped or destroyed (e.g. copper shed for bag weight)
   }
   o.vendorSpent = o.spent; o.spent += o.tradeOut;      // spending includes coin paid to players
   o.value = o.coin + o.lootValue + o.harvestValue;   // estimated earning power
   o.realized = o.coin + o.sales;                      // coin actually received
-  o.net = o.coin + o.sales + o.tradeIn - o.spent;
+  o.net = o.coin + o.sales + o.tradeIn - o.spent - o.coinLost;
   return o;
 }
 
@@ -1712,7 +1713,8 @@ function viewEconomy(A) {
   const spend = spendingOf(mine), pSpend = spend.filter(x => x.src === 'Player');
   const kc = perDayOf(days, mine.filter(e => e.act === 'act_14' || e.act === 'x_split'), e => e.cu), sc = perDayOf(days, sold, e => e.cu), bc = perDayOf(days, spend, e => e.cu);
   const tc = perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu);
-  let cum = 0; const wealth = days.map((_, i) => (cum += kc[i] + sc[i] + tc[i] - bc[i]));
+  const lc_ = perDayOf(days, mine.filter(e => e.act === 'act_18' || e.act === 'act_19'), e => e.cu);
+  let cum = 0; const wealth = days.map((_, i) => (cum += kc[i] + sc[i] + tc[i] - bc[i] - lc_[i]));
   const lv = perDayOf(days, loot, e => e.qty * priceOf(e.item)), hv = perDayOf(days, harv, e => (e.qty || 1) * priceOf(e.item));
   const consum = bought.filter(e => spendCat(e.item) === 'Consumables');
   let h = kpis(
@@ -1720,7 +1722,7 @@ function viewEconomy(A) {
     kpi('Loot Value', coin(tot.lootValue + tot.harvestValue), 'what your loot & harvests sell for', 'var(--loot)', lv.map((v, i) => v + hv[i])),
     kpi('Vendor Sales', coin(tot.sales), `${num(sum(sold, e => e.qty))} items sold`, 'var(--vendor)', sc),
     kpi('Spending', coin(tot.spent), `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players`, 'var(--spend)', bc),
-    kpi('Net Coin', coin(tot.net), 'kills + sales + trades − spending (running total ↓)', 'var(--s6)', wealth),
+    kpi('Net Coin', coin(tot.net), `kills + sales + trades − spending${tot.coinLost ? ` − ${coin(tot.coinLost)} coin destroyed or dropped` : ''} (running total ↓)`, 'var(--s6)', wealth),
     kpi('Player Trades', coin(tot.tradeIn), `received · ${coin(tot.tradeOut)} paid · ${num(tradesOf(mine).length)} trades (see Trades tab)`, 'var(--s6)', perDayOf(days, mine.filter(e => e.act === 'act_20'), e => e.cu)),
   ) + '<div class="grid">';
   const vs = [
@@ -1742,6 +1744,13 @@ function viewEconomy(A) {
   const ss = cats.map(c => ({ label: c, color: SPENDCOL[c], values: perDayOf(days, spend.filter(x => x.cat === c), x => x.cu) }));
   h += card('Spending per Day', 'Vendor purchases and coin paid to players, by category', legend(ss) + chart('c-spend', el => columnChart(el, days, ss, coinShort, { tipFmt: coin })), '', 'var(--spend)');
   h += card('Spending by Category', `${pSpend.length ? `${coin(tot.vendorSpent)} at vendors · ${coin(tot.tradeOut)} to players · ` : ''}Consumables: ${dec(perHr(sum(consum, e => e.qty), A.activeMs))} bought per active hour`, donut(countBy(spend, x => x.cat, x => x.cu).map(([c, v]) => [c, v, SPENDCOL[c]]), coin, coin(tot.spent), 'spent'), '', 'var(--spend)');
+  const lost = mine.filter(e => e.act === 'act_18' || e.act === 'act_19');
+  if (lost.length) h += card('Coin Thrown Away', `${coin(tot.coinLost)} destroyed or dropped, usually to save bag weight. Taken out of Net Coin.`, table([
+    { label: 'When', get: e => fmtTs(e.ts), val: e => e.ts },
+    { label: 'What', get: e => e.act === 'act_19' ? 'Destroyed' : 'Dropped' },
+    { label: 'Coin', num: 1, get: e => coin(e.cu), val: e => e.cu },
+    { label: 'Zone', get: e => zoneName(e.zone) },
+  ], lost.slice().reverse()), '', 'var(--spend)');
   h += card('Where Your Coin Comes From', 'Coin that actually reached your purse', donut([['Kill Coin', tot.coin - tot.splitCoin, 'var(--coin)'], ...(tot.splitCoin ? [['Split from Groupmates', tot.splitCoin, 'var(--group)']] : []), ['Vendor Sales', tot.sales, 'var(--vendor)'], ['Trades In', tot.tradeIn, 'var(--s6)']], coin, coin(tot.coin + tot.sales + tot.tradeIn), 'received'), '', 'var(--coin)');
   h += card('Top Loot by Value', `Value of everything you looted, by item, at ${VB()}`, barList(countBy(loot, e => e.item, e => e.qty * priceOf(e.item)).map(([it, v]) => [it, v, `${num(loot.filter(l => l.item === it).reduce((a, l) => a + l.qty, 0))} looted @ ${coin(priceOf(it))}`]), coin, 'var(--loot)'), '', 'var(--loot)');
   h += card('Top Loot by Quantity', 'Items looted', barList(countBy(loot, e => e.item, e => e.qty).map(([it, n]) => [it, n, 'from ' + countBy(loot.filter(l => l.item === it), l => l.mob).slice(0, 3).map(x => x[0]).join(', ')]), num, 'var(--loot)'), '', 'var(--loot)');
@@ -3373,6 +3382,7 @@ function viewGuide() {
       <li><b>Level time</b> counts only <b>hunting</b> by default: the stretch from one kill, loot or harvest (yours or your group's) to the next in the same zone, with no pause longer than your idle setting. Selling, buying, trading or dying breaks the stretch, so town trips, travel between zones and corpse runs are left out; resting at camp between pulls counts. Switch to all active play with <b>Level time</b> in the ⚙ menu.</li>
       <li><b>Item values</b> come from vendor prices you've seen. Turn on <b>⚙ → Value Loot At: Player Prices</b> to use what players paid instead, for any item you've traded. Items with no price yet are left out of value totals.</li>
       <li><b>Est. Value/hr</b> adds kill coin and the value of what you looted and harvested, per active hour.</li>
+      <li><b>Coin you destroy or drop</b> (say, copper you throw away to save bag weight) is taken out of <b>Net Coin</b> and listed under Loot &amp; Coin as <b>Coin Thrown Away</b>.</li>
       <li><b>Split coin</b>: when a groupmate loots a corpse with coin split on, the game logs your share only in your Social file, never in your own. Emberlog adds it to your kill coin as <b>Split Coin</b> (it isn't counted as a kill), and the loot split moves it from the looter to you.</li>
       <li>The <b>To Level</b> card on the Leveling tab and the <b>Level Forecast</b> estimate your progress from how long your recent levels took. Both scale for hell levels and subtract experience lost to deaths (about 11% of a level each by default, measured from deaths that cost a level; set it, and how much your usual rez gives back, in the ⚙ menu). The forecast uses your usual play schedule for dates.</li>
       <li><b>Drop Luck</b> uses the drop rates you've seen. "Still Waiting" is the share of hunters who would go that many kills without the drop.</li></ul>`)}
