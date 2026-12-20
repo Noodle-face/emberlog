@@ -404,6 +404,39 @@ main > .grid.masonry > * { margin-bottom: 16px; }
   table { font-size: 12px; }
   th, td { padding: 5px 6px; }
 }
+/* journal tab */
+.jtl { display: flex; flex-direction: column; }
+.jday { font-family: var(--display); font-weight: 700; font-size: 13px; color: var(--ink-2); margin: 14px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--ring); }
+.jday:first-child { margin-top: 0; }
+.jt { display: grid; grid-template-columns: 64px 1fr; gap: 12px; padding: 10px 0 10px; border-bottom: 1px dashed var(--ring); }
+.jt:last-child { border-bottom: 0; }
+.jt-when { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; padding-top: 2px; border-right: 3px solid var(--axis); padding-right: 10px; }
+.jt.has-task .jt-when { border-right-color: var(--s2); }
+.jt.has-reward .jt-when { border-right-color: var(--coin); }
+.jt-when span { display: block; font-weight: 400; font-size: 11px; color: var(--ink-2); }
+.jt-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.jt-npc { font-family: var(--display); font-weight: 700; font-size: 15px; border: 0; background: none; padding: 0; color: var(--ink); }
+.jt-npc:hover { background: none; text-decoration: underline; }
+.jbadge { font-size: 11px; font-weight: 700; padding: 0 7px; border-radius: 99px; color: #fff; }
+.jbadge.task { background: var(--s2); }
+.jbadge.reward { background: var(--coin); color: #2a2017; }
+.jl { margin: 3px 0; line-height: 1.45; max-width: 90ch; }
+.jl-t { display: inline-block; width: 62px; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.jl.emote { color: var(--ink-2); }
+.jl.task { box-shadow: inset 3px 0 0 var(--s2); padding-left: 6px; }
+.jl.reward { box-shadow: inset 3px 0 0 var(--coin); padding-left: 6px; }
+.jt details summary { cursor: pointer; color: var(--s1); font-size: 12px; margin: 4px 0 0 62px; }
+.jopen { display: flex; flex-direction: column; gap: 6px; }
+.jo { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: left; padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--s2); }
+.jo b { font-family: var(--display); }
+.jo-q { grid-column: 1 / -1; color: var(--ink-2); font-size: 13px; }
+.jo-step { grid-column: 1 / -1; font-size: 12px; font-weight: 700; color: var(--s2); text-transform: uppercase; letter-spacing: .04em; }
+.jo-obj { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.jo-bar { width: 120px; height: 8px; border-radius: 99px; background: var(--wash); border: 1px solid var(--ring); overflow: hidden; }
+.jo-bar i { display: block; height: 100%; background: var(--s2); }
+.jfolders { display: flex; flex-direction: column; gap: 8px; }
+.jf { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.jf code { font-size: 12px; }
 </style>
 </head>
 <body>
@@ -462,6 +495,7 @@ main > .grid.masonry > * { margin-bottom: 16px; }
     <button data-tab="items">Items</button>
     <button data-tab="group">Group</button>
     <button data-tab="sessions">Sessions</button>
+    <button data-tab="journal">Journal</button>
     <button data-tab="versus">Compare</button>
     <button data-tab="records">Records</button>
     <button data-tab="compare">Characters</button>
@@ -537,6 +571,7 @@ const PARSED = new Map(); // file key -> { n, mtime, evs } parse cache
 const PEOPLE_ACTS = new Set(['act_16', 'act_20', 'act_31', 'act_32', 'act_33', 'act_34', 'act_35', 'act_36']);
 let FILES = new Map();   // key "server/char/file.json" -> { key, server, char, kind, day, name, mtime, n, doc }
 let CHARS = [], EV = [], CHAR_EV = [], PRICE = new Map(), evCount = [];
+let JFILES = new Map();  // key "server/folder/NPC" -> { key, server, folder, id, char, npc, mtime, size, text }: the game's NPC journals
 const CATCOLOR = { kill: 'var(--kill)', loot: 'var(--loot)', harvest: 'var(--harvest)', vendor: 'var(--vendor)', trade: 'var(--s7)', party: 'var(--group)', progress: 'var(--level)', items: 'var(--s8)' };
 const actLabel = a => (ACT[a] && ACT[a].label) || a;
 const CLASS = { arc: 'Archer', brd: 'Bard', clr: 'Cleric', dru: 'Druid', ele: 'Elementalist', enc: 'Enchanter',
@@ -739,7 +774,7 @@ function rebuildModel() {
   CHAR_EV = CHARS.map((_, i) => EV.filter(e => e.c === i));
   CHAR_EV.forEach(fixTradeQty);
   evCount = CHAR_EV.map(l => l.length);
-  PRICE = buildPrice(); PP = null; 
+  PRICE = buildPrice(); PP = null; JCACHE = null;
   memo.clear();
 }
 const vendorPriceOf = it => (PRICE.get(it) || {}).unit || 0;
@@ -771,7 +806,7 @@ function spendingOf(mine) {
 const store = (() => { try { return JSON.parse(localStorage.getItem('ledger-dash') || '{}'); } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('ledger-dash', JSON.stringify({ charKey: CHARS[state.char]?.key || state.charKey, tab: state.tab, theme: state.theme, idle: state.idle, goals: state.goals })); } catch {} };
 // Tools (wishlist, timers, counters, notes, alerts) live in their own key and travel with Export Backup.
-const TOOLS_DEFAULT = { paceTime: 'hunt', deathLoss: 11, rezRestore: 0, valueAt: 'vendor', tags: {}, wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
+const TOOLS_DEFAULT = { paceTime: 'hunt', deathLoss: 11, rezRestore: 0, valueAt: 'vendor', tags: {}, wish: [], timers: [], counters: [], notes: {}, alerts: { wish: 1, level: 1, death: 1, timer: 1, sound: 1 }, corpseMin: null, jmap: {}, anon: false, split: 'time', liveSec: 5, embers: true, motion: true };
 const TOOLS = (() => { try { return Object.assign(structuredClone(TOOLS_DEFAULT), JSON.parse(localStorage.getItem('emberlog-tools') || '{}')); } catch { return structuredClone(TOOLS_DEFAULT); } })();
 const saveTools = () => { try { localStorage.setItem('emberlog-tools', JSON.stringify(TOOLS)); } catch {} };
 const state = {
@@ -783,6 +818,7 @@ const state = {
   log: { type: '', q: '', src: 'mine', page: 0, desc: true, t0: null, t1: null, label: '' },
   drops: { mob: null, item: null },
   split: { t0: null }, noteKey: '',
+  journal: { q: '', npc: '', only: false, desc: true },
   tag: '', repT0: null, week: null,
   vs: { a: 'last7', b: 'prev7', fa: 'all', fb: 'all', ca: ['', ''], cb: ['', ''] },
 };
@@ -1448,7 +1484,7 @@ function countUp() {
     const t = el.textContent.trim(); if (!/^[\d,]+$/.test(t)) return;
     const end = +t.replace(/,/g, ''); if (end < 10) return;
     const t0 = performance.now(), D = 700;
-    const step = now => { const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(end * e).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
+    const step = now => { const k = Math.min(1, Math.max(0, (now - t0) / D)), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(end * e).toLocaleString(); if (k < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   });
 }
@@ -2101,6 +2137,199 @@ function openSession(s) {
   state.tab = 'log'; history.replaceState(null, '', '#log'); save(); render();
 }
 
+// ---------- NPC journals: conversations, tasks and rewards ----------
+let JCACHE = null;
+const JLINE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}): (.*)$/;
+const TALK_GAP_MS = 5 * 60000;
+// Best guesses from the wording: an NPC sending you off to do something, and an NPC handing something over.
+const TASK_RE = /\b(bring (me|back|them|it)|fetch|return (to me|with)|come back|seek (out|an audience)|venture|find me|slay|collect|gather|fill this|deliver|show (it|them) to me|toil for me|take (this|these) .{0,40}\bto\b|speak (with|to)|report (back )?to|go (to|and)|head (to|into)|you will find)\b/i;
+const REWARD_RE = /\b(hands you|gives you|hands it to you|tosses .{0,40}\bto you|rewards? you|presses .{0,30} into your|take this|for your (efforts|help|trouble|service)|as (thanks|a reward|payment)|you've earned|well done|thank you for|thanks for)\b/i;
+// "Bring me five of their bone chips" -> { n: 5, what: 'bone chips' }
+const NUMW = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, fifty: 50 };
+const OBJ_RE = /\b(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|fifty)\s+(?:of (?:their|the|these|those|its|his|her) )?([a-z][a-z' -]{2,40}?)(?=[.,!;:]|\s(?:from|at|in|on|and|so|for|to|that|which|alongside|with|before|by)\b|$)/i;
+const singular = w => w.replace(/(ies)$/i, 'y').replace(/(ches|shes|xes|ses)$/i, m => m.slice(0, -2)).replace(/([^s])s$/i, '$1');
+function objectiveOf(line) {
+  const m = OBJ_RE.exec(line); if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? +m[1] : NUMW[lc(m[1])], what = lc(m[2]).replace(/^(more|fresh|good|whole|undamaged) /, '').trim();
+  if (!n || n > 200 || /^(minutes?|hours?|days?|times?|paces?|years?|length|coins?|copper|silver|gold)\b/.test(what)) return null;
+  return { n, what, key: what.split(/\s+/).map(singular).join(' ') };
+}
+function parseJournal(f) {
+  const out = []; let cur = null, i = 0;
+  for (const raw of f.text.split(/\r?\n/)) {
+    const m = JLINE.exec(raw);
+    if (m) { cur = { ts: `${m[1]}T${m[2]}`, t: Date.parse(`${m[1]}T${m[2]}`), npc: f.npc, text: m[3].trim(), i: i++ }; if (!isNaN(cur.t)) out.push(cur); }
+    else if (cur && raw.trim()) cur.text += ' ' + raw.trim();
+  }
+  for (const e of out) {
+    e.i = i - e.i;   // files are newest first; flip so ties within a second stay in spoken order
+    let rest = e.text.startsWith(e.npc + ' ') ? e.text.slice(e.npc.length + 1) : e.text;
+    const say = /^says,?\s*(.*)$/i.exec(rest);
+    if (say) { e.kind = 'say'; e.line = say[1].replace(/^"(.*)"$/s, '$1'); } else { e.kind = 'emote'; e.line = rest; }
+    e.task = !/\?["”]?$/.test(e.line) && TASK_RE.test(e.line);              // questions aren't errands
+    e.reward = REWARD_RE.test(e.line) && (e.kind === 'emote' || !e.task);   // "take this satchel and collect…" is the errand, not the payment
+  }
+  return out;
+}
+// Which character a numbered journal folder belongs to: its old copy (strongest), the name said aloud, then play times.
+function journalOwners() {
+  const byChar = new Map(), folders = new Map();
+  for (const f of JFILES.values()) {
+    const fk = `${f.server}/${f.folder}`;
+    if (!folders.has(fk)) folders.set(fk, { key: fk, server: f.server, folder: f.folder, id: f.id, char: f.char, files: [], lines: [] });
+    const F = folders.get(fk); F.files.push(f); F.lines.push(...parseJournal(f));
+  }
+  const onServer = (srv, name) => CHARS.findIndex(c => lcs(c.server) === lcs(srv) && lcs(c.name) === lcs(name));
+  const sig = l => `${l.npc}|${l.ts}|${l.text}`;
+  const legacy = new Map();   // char index -> Set of line signatures from its old journal folder
+  for (const F of folders.values()) if (F.char) { const ci = onServer(F.server, F.char); F.owner = ci; F.how = 'folder name'; if (ci >= 0) legacy.set(ci, new Set(F.lines.map(sig))); }
+  const ownTimes = ci => (CHAR_EV[ci] || []).filter(e => !e.soc).map(e => e.t);
+  for (const F of folders.values()) if (F.id) {
+    const forced = TOOLS.jmap[F.key];
+    if (forced) { F.owner = onServer(F.server, forced); F.how = 'set by you'; continue; }
+    let best = -1, bestS = 0, how = '';
+    CHARS.forEach((c, ci) => {
+      if (lcs(c.server) !== lcs(F.server)) return;
+      const L = legacy.get(ci), nameRe = new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'), T = ownTimes(ci);
+      let copied = 0, said = 0, near = 0;
+      for (const l of F.lines) {
+        if (L && L.has(sig(l))) copied++;
+        if (nameRe.test(l.line)) said++;
+        if (T.length) { const j = lowerBound(T, l.t - 15 * 60000); if (j < T.length && T[j] <= l.t + 15 * 60000) near++; }
+      }
+      const sc = copied * 10 + said * 5 + near;
+      if (sc > bestS) { bestS = sc; best = ci; how = copied ? 'copied from its old journal' : said ? 'name said in dialogue' : 'play times'; }
+    });
+    F.owner = best; F.how = how;
+  }
+  for (const F of folders.values()) if (F.owner >= 0) {
+    if (!byChar.has(F.owner)) byChar.set(F.owner, new Map());
+    const m = byChar.get(F.owner);
+    for (const l of F.lines) if (!m.has(sig(l))) m.set(sig(l), l);
+  }
+  return { folders: [...folders.values()].sort((a, b) => a.key.localeCompare(b.key)), byChar };
+}
+function lowerBound(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+function journalFor(ci) {
+  if (!JCACHE) JCACHE = { own: journalOwners(), per: new Map() };
+  if (JCACHE.per.has(ci)) return JCACHE.per.get(ci);
+  const lines = [...(JCACHE.own.byChar.get(ci) || new Map()).values()].sort((a, b) => a.t - b.t || a.i - b.i);
+  // a conversation: one NPC, no gap over 5 minutes
+  const open = new Map(), talks = [];
+  for (const l of lines) {
+    let T = open.get(l.npc);
+    if (!T || l.t - T.t1 > TALK_GAP_MS) { T = { npc: l.npc, t0: l.t, t1: l.t, ts: l.ts, day: l.ts.slice(0, 10), lines: [] }; talks.push(T); open.set(l.npc, T); }
+    T.lines.push(l); T.t1 = l.t;
+  }
+  // zone and level from the nearest of your own Ledger events (within 20 minutes)
+  const own = (CHAR_EV[ci] || []).filter(e => !e.soc), ot = own.map(e => e.t);
+  for (const T of talks) {
+    T.task = T.lines.some(l => l.task); T.reward = T.lines.some(l => l.reward);
+    const j = lowerBound(ot, T.t0); let e = null;
+    for (const k of [j - 1, j]) if (own[k] && Math.abs(own[k].t - T.t0) <= 20 * 60000 && (!e || Math.abs(own[k].t - T.t0) < Math.abs(e.t - T.t0))) e = own[k];
+    T.zone = e ? e.zone : ''; T.lvl = e ? (own.slice(0, j + 1).reverse().find(x => x.lvl) || e).lvl || 0 : 0;
+  }
+  // people: first and last talk; a task is "open" when its newest task line comes after their newest hand-over
+  const people = new Map();
+  for (const T of talks) {
+    const P = people.get(T.npc) || { npc: T.npc, first: T, last: T, talks: 0, lines: 0, task: null, reward: null };
+    P.last = T; P.talks++; P.lines += T.lines.length;
+    for (const l of T.lines) { if (l.task) P.task = { l, T }; if (l.reward) P.reward = { l, T }; }
+    people.set(T.npc, P);
+  }
+  const ppl = [...people.values()];
+  for (const P of ppl) P.open = P.task && (!P.reward || P.task.l.t > P.reward.l.t || (P.task.l.t === P.reward.l.t && P.task.l.i > P.reward.l.i));
+  // where you are on each open quest: the step (how many errands this NPC has given you) and, when the errand names
+  // a number of something, how many you've looted, bought or been given since they asked
+  const got = [];
+  for (const e of CHAR_EV[ci] || []) if (!e.soc) {
+    if (['act_13', 'act_27', 'act_28', 'act_12'].includes(e.act) && e.item) got.push([e.t, e.item, e.qty || 1]);
+    else if (e.act === 'act_20') for (const [it, q] of e.items || []) got.push([e.t, it, q]);
+  }
+  const matches = (item, key) => { const w = lc(item).split(/\s+/).map(singular).join(' '); return ` ${w} `.includes(` ${key} `) || (key.length > 3 && w.endsWith(key)); };
+  for (const P of ppl) if (P.open) {
+    P.step = new Set(talks.filter(T => T.npc === P.npc && T.lines.some(l => l.task)).map(T => T.t0)).size;
+    P.since = P.task.l.t;
+    const ob = P.task.T.lines.filter(l => l.task || l.t >= P.task.l.t).map(l => objectiveOf(l.line)).find(Boolean);
+    if (ob) {
+      const hit = got.filter(([t, it]) => t >= P.since && matches(it, ob.key));
+      P.obj = { ...ob, have: hit.reduce((a, x) => a + x[2], 0), item: hit[0] ? hit[0][1] : '' };
+    }
+  }
+  const r = { lines, talks, people: ppl };
+  JCACHE.per.set(ci, r);
+  return r;
+}
+let jPeopleView = [];
+const jText = s => esc(s).replace(/&lt;(\/?)(i|b|em)&gt;/g, '<$1$2>');   // the game styles a few words with <i>
+function talkHtml(T, J) {
+  const first = J.npc === T.npc ? T.lines.length : 4;
+  const line = l => `<p class="jl ${l.kind}${l.task ? ' task' : ''}${l.reward ? ' reward' : ''}"><span class="jl-t">${l.ts.slice(11, 19)}</span>${l.kind === 'say' ? `“${jText(l.line)}”` : `<i>${esc(T.npc)} ${jText(l.line)}</i>`}</p>`;
+  const more = T.lines.length - first;
+  return `<div class="jt${T.task ? ' has-task' : ''}${T.reward ? ' has-reward' : ''}">
+    <div class="jt-when">${T.ts.slice(11, 16)}<span>${T.t1 > T.t0 ? dur(T.t1 - T.t0) : ''}</span></div>
+    <div class="jt-body">
+      <div class="jt-head"><button class="jt-npc" data-npc="${esc(T.npc)}" title="Show only ${esc(T.npc)}">${esc(T.npc)}</button>
+        <span class="muted">${[T.zone ? esc(zoneName(T.zone)) : '', T.lvl ? 'Level ' + T.lvl : ''].filter(Boolean).join(' · ')}</span>
+        ${T.task ? '<span class="jbadge task">Task</span>' : ''}${T.reward ? '<span class="jbadge reward">Reward</span>' : ''}</div>
+      ${T.lines.slice(0, first).map(line).join('')}
+      ${more > 0 ? `<details><summary>${more} more line${more === 1 ? '' : 's'}</summary>${T.lines.slice(first).map(line).join('')}</details>` : ''}
+    </div></div>`;
+}
+function viewJournal(A) {
+  const ci = A.c, J = state.journal, me = CHARS[ci].name;
+  if (!JFILES.size) return `<div class="card empty" style="text-align:left;max-width:760px;margin:0 auto"><h2 style="margin-top:0">No NPC journals loaded yet</h2>
+    <p>The game keeps a journal of what every NPC says to you, next to the Ledger. Load the whole <b>Monsters and Memories</b> folder
+    (Data → Add Folder, or ${dirHandle ? 'Data → Refresh' : 'drag it onto this page'}) and Emberlog picks them up along with your Ledger.</p>
+    <p class="muted">They live in <code>&lt;server&gt;/journals/&lt;number&gt;/</code>, one file per NPC (older ones in <code>&lt;server&gt;/&lt;character&gt;/journal/</code>).</p></div>`;
+  const D = journalFor(ci), own = JCACHE.own;
+  const ranged = state.preset !== 'all' || state.days, pick = state.days ? new Set(state.days) : null;
+  const inRange = T => !ranged || (pick ? pick.has(T.day) : T.day >= state.from && T.day <= state.to);
+  const q = lc(J.q);
+  let talks = D.talks.filter(T => inRange(T) && (!J.npc || T.npc === J.npc) && (!J.only || T.task || T.reward) &&
+    (!q || lc(T.npc).includes(q) || T.lines.some(l => lc(l.line).includes(q))));
+  if (J.desc) talks = talks.slice().reverse();
+  const folderCard = () => card('Journal Folders', 'The game names journal folders by a character number, not a name. Emberlog matches each one to a character; change it here if it guessed wrong.',
+    `<div class="jfolders">${own.folders.map(F => `<div class="jf"><code>${esc(F.server)}/${esc(F.folder)}</code><span class="muted">${F.files.length} NPC${F.files.length === 1 ? '' : 's'} · ${num(F.lines.length)} lines</span>
+      ${F.id ? `<select data-jmap="${esc(F.key)}"><option value="">${F.owner >= 0 && !TOOLS.jmap[F.key] ? `Auto: ${esc(CHARS[F.owner].name)}` : 'Auto'}</option>${CHARS.filter(c => lcs(c.server) === lcs(F.server)).map(c => `<option ${TOOLS.jmap[F.key] === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : `<span>${F.owner >= 0 ? esc(CHARS[F.owner].name) : esc(F.char) + ' <span class="muted">(no Ledger loaded)</span>'}</span>`}
+      <span class="muted">${F.owner >= 0 ? esc(F.how) : 'no match'}${F.id ? '' : ' · old location'}</span></div>`).join('')}</div>`, '', 'var(--axis)');
+  if (!D.talks.length) return `<div class="card empty">No journal entries matched to ${esc(me)}. If one of the folders below is theirs, pick ${esc(me)} for it.</div><div class="grid">${folderCard()}</div>`;
+  const shown = D.talks.filter(inRange), last = D.talks[D.talks.length - 1];
+  const openT = D.people.filter(P => P.open).sort((a, b) => b.task.l.t - a.task.l.t);
+  jPeopleView = D.people.slice().sort((a, b) => b.last.t1 - a.last.t1);
+  let h = kpis(
+    kpi('People Met', num(new Set(shown.map(T => T.npc)).size), `${num(D.people.length)} in all · first ${fmtTs(D.talks[0].ts)}`, 'var(--group)'),
+    kpi('Conversations', num(shown.length), `${num(shown.reduce((a, T) => a + T.lines.length, 0))} lines of dialogue`, 'var(--s1)', null),
+    kpi('Tasks Given', num(shown.filter(T => T.task).length), `${openT.length} quest${openT.length === 1 ? '' : 's'} may still be open`, 'var(--s2)'),
+    kpi('Rewards', num(shown.filter(T => T.reward).length), 'items or thanks handed over', 'var(--coin)'),
+    kpi('Last Talk', last.npc, `${fmtTs(last.ts)}${last.zone ? ' · ' + zoneName(last.zone) : ''}`, 'var(--level)'),
+  ) + '<div class="grid">';
+  const objHtml = o => { const f = Math.min(1, o.have / o.n); return `<span class="jo-obj" title="Counted from your Ledger: looted, bought or given to you since they asked. Handing items in and mining aren't logged by the game.">`+`<span class="jo-bar"><i style="width:${(f * 100).toFixed(0)}%"></i></span><b>${num(Math.min(o.have, o.n))} / ${num(o.n)}</b> ${esc(o.item || cap(o.what))}${o.have >= o.n ? ' <span class="jbadge reward">Ready to hand in</span>' : ''}</span>`; };
+  h += card('Quest Tracker (Best Guess)', 'Quests you seem to be on: the NPC\'s latest instruction, with nothing handed over since. Counts come from your Ledger. Click one to read the conversation.',
+    openT.length ? `<div class="jopen">${openT.map(P => `<button class="jo" data-npc="${esc(P.npc)}"><b>${esc(P.npc)}</b><span class="muted">${fmtTs(P.task.l.ts)}${P.task.T.zone ? ' · ' + esc(zoneName(P.task.T.zone)) : ''}</span>
+      <span class="jo-step">You are on step ${P.step}${P.step > 1 ? ` of their errands` : ''}</span>
+      <span class="jo-q">“${jText(P.task.l.line)}”</span>${P.obj ? objHtml(P.obj) : ''}</button>`).join('')}</div>` : '<div class="empty">No quests look open.</div>', '', 'var(--s2)');
+  h += card('People You\'ve Met', 'Click a row to show only them in the timeline', table([
+    { label: 'NPC', get: P => P.npc },
+    { label: 'First Met', get: P => fmtTs(P.first.ts), val: P => P.first.t0 },
+    { label: 'Last Talk', get: P => fmtTs(P.last.ts), val: P => P.last.t1 },
+    { label: 'Talks', num: 1, get: P => num(P.talks), val: P => P.talks },
+    { label: 'Lines', num: 1, get: P => num(P.lines), val: P => P.lines },
+    { label: 'Where', get: P => zoneName(P.last.zone || P.first.zone) },
+  ], jPeopleView, { click: 1, sel: P => P.npc === J.npc }), '', 'var(--group)');
+  h += `<section class="card wide"><h2>${iconFor('var(--level)')}Quest Timeline</h2><p class="sub">Every conversation from ${esc(me)}'s journal${ranged ? ', in the selected dates' : ''}. Zone and level come from your Ledger at the time, when there is one. Task and Reward are guesses from the wording.</p>
+    <div class="filters">
+      <input id="jq" type="search" placeholder="Search what NPCs said…" value="${esc(J.q)}" style="min-width:260px">
+      <button id="j-only" aria-pressed="${!!J.only}">${J.only ? '✓ ' : ''}Tasks &amp; Rewards Only</button>
+      <button id="j-sort">${J.desc ? 'Newest First' : 'Oldest First'}</button>
+      ${J.npc ? `<span class="pill">${esc(J.npc)} <button id="j-clear" style="padding:0 4px;border:0;background:none">✕</button></span>` : ''}
+      <span class="spacer"></span><span class="muted">${num(talks.length)} conversation${talks.length === 1 ? '' : 's'}</span>
+    </div>
+    <div class="jtl">${talks.length ? (() => { let day = '', out = ''; for (const T of talks) { if (T.day !== day) { day = T.day; out += `<div class="jday">${WD[(new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7]} ${shortDay(day)}</div>`; } out += talkHtml(T, J); } return out; })() : '<div class="empty">No conversations match</div>'}</div></section>`;
+  h += folderCard();
+  return h + '</div>';
+}
+
 function viewRecords(A) {
   const ss = A.sessions, rated = ss.filter(s => s.activeMs >= 30 * 60000);
   const best = (arr, f) => arr.length ? arr.reduce((b, s) => ((f(s) ?? -Infinity) > (f(b) ?? -Infinity) ? s : b), arr[0]) : null;
@@ -2276,6 +2505,17 @@ function wire() {
   on('goal-level', 'change', e => goal('level', e.target.value));
   on('goal-have', 'change', e => goal('have', e.target.value));
   on('goal-want', 'change', e => goal('want', e.target.value));
+  const J = state.journal;
+  on('jq', 'input', e => { J.q = e.target.value; clearTimeout(wire.t); wire.t = setTimeout(() => { render(); const n = document.getElementById('jq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); });
+  on('j-only', 'click', () => { J.only = !J.only; render(); });
+  on('j-sort', 'click', () => { J.desc = !J.desc; render(); });
+  on('j-clear', 'click', () => { J.npc = ''; render(); });
+  if (state.tab === 'journal') {
+    const pickNpc = n => { J.npc = J.npc === n ? '' : n; render(); document.querySelector('.jtl')?.closest('.card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    main.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => pickNpc(b.dataset.npc)));
+    main.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', () => pickNpc(jPeopleView[+tr.dataset.i].npc)));
+    main.querySelectorAll('select[data-jmap]').forEach(sel => sel.addEventListener('change', () => { if (sel.value) TOOLS.jmap[sel.dataset.jmap] = sel.value; else delete TOOLS.jmap[sel.dataset.jmap]; saveTools(); JCACHE = null; render(); }));
+  }
   if (state.tab === 'sessions') main.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', () => openSession(sessView[+tr.dataset.i])));
   if (state.tab === 'drops') main.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', () => { state.drops.mob = analyze().mobs[+tr.dataset.i].mob; const y = scrollY; render(); scrollTo(0, y); }));
 }
@@ -2307,8 +2547,8 @@ let storageOK = 'indexedDB' in window, dirHandle = null, liveHandle = null, busy
 let dbp = null;
 function idb() {
   return dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('emberlog', 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore('files', { keyPath: 'key' }); r.result.createObjectStore('meta', { keyPath: 'key' }); };
+    const r = indexedDB.open('emberlog', 2);
+    r.onupgradeneeded = () => { for (const st of ['files', 'meta', 'journals']) if (!r.result.objectStoreNames.contains(st)) r.result.createObjectStore(st, { keyPath: 'key' }); };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   }));
 }
@@ -2326,6 +2566,32 @@ function locate(parts) {
   if (!m) return null;
   const char = m[1], dirs = parts.slice(0, -1), i = dirs.map(d => d.toLowerCase()).lastIndexOf(char.toLowerCase());
   return { char, kind: m[2][0].toUpperCase() + m[2].slice(1).toLowerCase(), day: m[3], name: fname, server: i > 0 ? dirs[i - 1] : 'Unknown Server' };
+}
+// NPC journals: one text file per NPC. Since Dec 2026 at "<server>/journals/<character id>/<NPC>"; before that at
+// "<server>/<Character>/journal/<NPC>" (the game copies those over and leaves the old files in place).
+function jlocate(parts) {
+  const n = parts.length, npc = parts[n - 1] || '';
+  if (n < 3 || !npc || npc.startsWith('.') || /\.[a-z0-9]{2,5}$/i.test(npc)) return null;
+  if (lcs(parts[n - 3]) === 'journals' && /^\d+$/.test(parts[n - 2])) return { server: n > 3 ? parts[n - 4] : 'Unknown Server', folder: 'journals/' + parts[n - 2], id: parts[n - 2], char: null, npc };
+  if (lcs(parts[n - 2]) === 'journal' && n >= 4) return { server: parts[n - 4], folder: parts[n - 3] + '/journal', id: null, char: parts[n - 3], npc };
+  return null;
+}
+const lcs = v => String(v || '').toLowerCase();
+async function ingestJournals(entries) {
+  const c = { added: 0, updated: 0, same: 0 }, changed = [];
+  for (const { parts, file } of entries) {
+    const loc = jlocate(parts); if (!loc) continue;
+    let text; try { text = await file.text(); } catch { continue; }
+    const rec = { key: `${loc.server}/${loc.folder}/${loc.npc}`, ...loc, mtime: file.lastModified || 0, size: text.length, text };
+    const r = mergeJournal(rec); c[r]++; if (r !== 'same') changed.push(rec);
+  }
+  if (changed.length && storageOK) { try { await idbPutMany('journals', changed); } catch {} }
+  return c;
+}
+function mergeJournal(rec) {   // journals only grow: keep the longer copy
+  const old = JFILES.get(rec.key);
+  if (old && (old.size > rec.size || (old.size === rec.size && old.mtime >= rec.mtime))) return 'same';
+  JFILES.set(rec.key, rec); JCACHE = null; return old ? 'updated' : 'added';
 }
 // Merge one file record; keep whichever copy of a day's file has more events (files only grow during the day).
 function mergeFile(rec) {
@@ -2354,13 +2620,13 @@ async function walkHandle(h, parts, out, depth = 0) {
   if (depth > 7) return out;
   for await (const [name, child] of h.entries()) {
     if (child.kind === 'directory') await walkHandle(child, [...parts, name], out, depth + 1);
-    else if (FILE_RE.test(name)) out.push({ parts: [...parts, name], file: await child.getFile() });
+    else if (FILE_RE.test(name) || jlocate([...parts, name])) out.push({ parts: [...parts, name], file: await child.getFile() });
   }
   return out;
 }
 async function walkEntry(entry, parts, out, depth = 0) {
   if (entry.isFile) {
-    if (FILE_RE.test(entry.name) || /\.json$/i.test(entry.name)) out.push({ parts: [...parts, entry.name], file: await new Promise((res, rej) => entry.file(res, rej)) });
+    if (FILE_RE.test(entry.name) || /\.json$/i.test(entry.name) || jlocate([...parts, entry.name])) out.push({ parts: [...parts, entry.name], file: await new Promise((res, rej) => entry.file(res, rej)) });
   } else if (entry.isDirectory && depth <= 7) {
     const reader = entry.createReader(); let batch;
     do { batch = await new Promise((res, rej) => reader.readEntries(res, rej)); for (const c of batch) await walkEntry(c, [...parts, entry.name], out, depth + 1); } while (batch.length);
@@ -2376,13 +2642,15 @@ async function runImport(getEntries, label) {
     if (!entries) { setBusy(''); return; }
     const ledger = entries.filter(e => FILE_RE.test(e.parts[e.parts.length - 1]));
     const backups = entries.filter(e => !FILE_RE.test(e.parts[e.parts.length - 1]) && /\.json$/i.test(e.parts[e.parts.length - 1]));
-    let c = { added: 0, updated: 0, same: 0, skipped: 0 };
+    const jour = entries.filter(e => jlocate(e.parts));
+    let c = { added: 0, updated: 0, same: 0, skipped: 0 }, jc = null;
     if (ledger.length) { setBusy(`Reading ${ledger.length} files…`); c = await ingest(ledger); }
+    if (jour.length) jc = await ingestJournals(jour);
     for (const b of backups) { const r = await importBackupFile(b.file, true); if (r) for (const k of ['added', 'updated', 'same', 'skipped']) c[k] += r[k] || 0; }
     setBusy('');
-    if (!ledger.length && !backups.length) { toast('No Ledger files found there. Pick the "Monsters and Memories" folder, or any folder inside it.', 7000); return; }
+    if (!ledger.length && !backups.length && !jour.length) { toast('No Ledger files found there. Pick the "Monsters and Memories" folder, or any folder inside it.', 7000); return; }
     afterDataChange();
-    toast(`${label}: ${c.added} new, ${c.updated} updated, ${c.same} unchanged${c.skipped ? `, ${c.skipped} skipped` : ''} · ${CHARS.length} character${CHARS.length === 1 ? '' : 's'}`);
+    toast(`${label}: ${c.added} new, ${c.updated} updated, ${c.same} unchanged${c.skipped ? `, ${c.skipped} skipped` : ''} · ${CHARS.length} character${CHARS.length === 1 ? '' : 's'}${jc && (jc.added + jc.updated) ? ` · ${jc.added + jc.updated} NPC journal${jc.added + jc.updated === 1 ? '' : 's'} updated` : ''}`);
   } catch (err) {
     setBusy('');
     if (err && err.name === 'AbortError') return;
@@ -2409,7 +2677,8 @@ async function refreshFolder() {
 }
 function exportBackup() {
   const files = [...FILES.values()].map(({ key, server, char, kind, day, name, mtime, n, doc }) => ({ key, server, char, kind, day, name, mtime, n, doc }));
-  const blob = new Blob([JSON.stringify({ emberlog: 1, exported: new Date().toISOString(), tools: TOOLS, files })], { type: 'application/json' });
+  const journals = [...JFILES.values()];
+  const blob = new Blob([JSON.stringify({ emberlog: 1, exported: new Date().toISOString(), tools: TOOLS, files, journals })], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `emberlog-backup-${todayStr()}.json`; a.click();
   toast(`Exported ${files.length} files. Keep it somewhere safe; importing it restores everything.`);
 }
@@ -2429,6 +2698,9 @@ async function importBackupFile(file, quiet = false) {
     const r = mergeFile({ ...f, n: f.doc.c01.length }); c[r]++; if (r !== 'same') changed.push(FILES.get(f.key));
   }
   if (changed.length && storageOK) { try { await idbPutMany('files', changed); } catch { storageOK = false; } }
+  const jch = [];
+  for (const j of Array.isArray(obj.journals) ? obj.journals : []) if (j && j.key && typeof j.text === 'string' && mergeJournal({ ...j, size: j.text.length }) !== 'same') jch.push(JFILES.get(j.key));
+  if (jch.length && storageOK) { try { await idbPutMany('journals', jch); } catch {} }
   if (!quiet) { afterDataChange(); toast(`Backup imported: ${c.added} new, ${c.updated} updated, ${c.same} unchanged.`); }
   return c;
 }
@@ -2439,15 +2711,16 @@ function toggleAnon() {
 async function clearAll() {
   if (!confirm('Remove all Ledger data stored by Emberlog in this browser? Your game files are not touched. (Wishlist, timers and notes are kept.)')) return;
   if (live.on) stopLive('', true);
-  FILES = new Map(); dirHandle = null; liveHandle = null;
-  if (storageOK) { try { await idbClear('files'); await idbClear('meta'); } catch {} }
+  FILES = new Map(); JFILES = new Map(); dirHandle = null; liveHandle = null;
+  if (storageOK) { try { await idbClear('files'); await idbClear('meta'); await idbClear('journals'); } catch {} }
   if (BUNDLE && BUNDLE.files) for (const f of BUNDLE.files) mergeFile(f);   // preloaded files from the local build stay
+  if (BUNDLE && BUNDLE.journals) for (const j of BUNDLE.journals) mergeJournal(j);
   afterDataChange();
   toast(BUNDLE && BUNDLE.files ? 'Imported data cleared. Preloaded data from the local build is still shown.' : 'All data cleared.');
 }
 function updateDataStatus() {
   const st = document.getElementById('data-status');
-  if (st) st.textContent = `${num(FILES.size)} files · ${CHARS.length} character${CHARS.length === 1 ? '' : 's'} · ${storageOK ? 'saved in this browser' : 'not saved (browser storage unavailable)'}${BUNDLE && BUNDLE.built ? ` · built ${BUNDLE.built.replace('T', ' ').slice(0, 16)}` : ''}`;
+  if (st) st.textContent = `${num(FILES.size)} files${JFILES.size ? ` · ${num(JFILES.size)} NPC journals` : ''} · ${CHARS.length} character${CHARS.length === 1 ? '' : 's'} · ${storageOK ? 'saved in this browser' : 'not saved (browser storage unavailable)'}${BUNDLE && BUNDLE.built ? ` · built ${BUNDLE.built.replace('T', ' ').slice(0, 16)}` : ''}`;
   if (st && (dirHandle || liveHandle)) st.innerHTML = esc(st.textContent) + `<br>Import: ${dirHandle ? '“' + esc(dirHandle.name) + '”' : '—'} · Live: ${liveHandle ? '“' + esc(liveHandle.name) + '”' : '—'}`;
   const ab = document.getElementById('anon-btn'); if (ab) ab.textContent = `Hide Other Players' Names: ${TOOLS.anon ? 'On' : 'Off'}`;
   const rb = document.getElementById('refresh-btn');
@@ -2543,6 +2816,7 @@ addEventListener('drop', ev => {
 async function boot() {
   // Draw right away (welcome screen, or preloaded data), then add anything saved in this browser.
   if (BUNDLE && BUNDLE.files) for (const f of BUNDLE.files) mergeFile(f);
+  if (BUNDLE && BUNDLE.journals) for (const j of BUNDLE.journals) mergeJournal(j);
   afterDataChange();
   if (!storageOK) return;
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('storage timeout')), 5000));
@@ -2553,6 +2827,7 @@ async function boot() {
     updateLiveBtn();
     if (liveHandle && LIVE_OK && localStorage.getItem('emberlog-was-live') === '1') toast(`You were live last session. Click Resume Live to keep watching “${liveHandle.name}”.`, 8000);
     let changed = 0; for (const f of saved || []) if (mergeFile(f) !== 'same') changed++;
+    try { for (const j of (await idbAll('journals')) || []) if (mergeJournal(j) !== 'same') changed++; } catch {}
     if (changed) afterDataChange(); else updateDataStatus();
   } catch (err) { console.warn('Emberlog: browser storage unavailable', err); storageOK = false; updateDataStatus(); }
 }
@@ -3051,6 +3326,7 @@ function viewGuide() {
     ['Items', 'Where your items came from and where they went: sold, dropped, destroyed, traded or probably still in your bags. Includes a Sell List.'],
     ['Group', 'Who you group with, grouped vs. solo play, your pace by group size, partner and class, kills by party member and a Loot Split calculator.'],
     ['Sessions', 'Every play session with a Session Report for any session, a Play Calendar with streaks, where your time went (killing, resting, corpse runs, breaks), and your best times to play. Tag sessions here.'],
+    ['Journal', 'Everything NPCs have said to you, from the journal the game keeps beside the Ledger: a quest timeline with the zone and level you were at, tasks that may still be open, and everyone you\'ve met. Load the whole Monsters and Memories folder to include it.'],
     ['Compare', 'Put two stretches side by side: this week vs. last week, solo vs. grouped, one zone vs. another, or one tag vs. another.'],
     ['Records', 'A shareable Weekly Recap, personal bests, your latest session against your average and best, and level and coin goals.'],
     ['Characters', 'All your characters side by side.'],
@@ -3521,7 +3797,7 @@ function weeklyCard(A) {
     <p class="muted" style="margin:12px 0 0">${byDay.size} day${byDay.size === 1 ? '' : 's'} played${bestDay ? ` · best day ${WD[wdOfDay(bestDay[0])]} ${shortDay(bestDay[0])} (${dur(bestDay[1])})` : ''}${topZone ? ` · most time in ${esc(zoneName(topZone[0]))}` : ''}${loot.length ? ` · best loot ${loot.map(([it]) => esc(it)).join(', ')}` : ''}</p>`, 'wide', 'var(--s2)');
 }
 
-const VIEWS = { trades: viewTrades, versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, records: viewRecords, compare: viewCompare, log: viewLog };
+const VIEWS = { trades: viewTrades, versus: viewVersus, guide: viewGuide, overview: viewOverview, now: viewNow, tools: viewTools, leveling: viewLeveling, economy: viewEconomy, drops: viewDrops, farming: viewFarming, items: viewItems, group: viewGroup, sessions: viewSessions, journal: viewJournal, records: viewRecords, compare: viewCompare, log: viewLog };
 if (!VIEWS[state.tab]) state.tab = 'overview';
 
 function render() {
@@ -3544,7 +3820,7 @@ function render() {
   const A = analyze();
   after.length = 0;
   try {
-    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus', 'trades'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
+    main.innerHTML = !A.list.length && !['log', 'compare', 'now', 'tools', 'guide', 'versus', 'trades', 'journal'].includes(state.tab) ? '<div class="card empty">No events for this character in the selected range.</div>' : VIEWS[state.tab](A);
     after.forEach(f => f());
     afterRender();
   } catch (err) {

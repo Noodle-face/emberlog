@@ -21,7 +21,7 @@ only about 30 days). Clear it any time from **Data → Clear All Data**.
 
 ## What you get
 Overview, leveling (including hell levels), loot and coin, drop rates, farming, items, group play and loot splits,
-sessions and a play calendar, records, a per-character comparison, and a searchable event log.
+sessions and a play calendar, a quest timeline from your NPC journals, records, a per-character comparison, and a searchable event log.
 
 ## Feedback
 This is a beta. Bugs, ideas and wrong zone names are all welcome in
